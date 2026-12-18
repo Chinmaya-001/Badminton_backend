@@ -1713,23 +1713,24 @@ const createClubMatch = async (req, res) => {
             });
         }
 
-        // Check referee
-        if (refereeId) {
-            const refereeResult = await pool.query(
-                `SELECT id
-                 FROM referees
-                 WHERE id = $1
-                 AND is_active = TRUE`,
-                [refereeId]
-            );
+        // Check referee belongs to this club
+if (refereeId) {
+    const refereeResult = await pool.query(
+        `SELECT id
+         FROM referees
+         WHERE id = $1
+         AND club_id = $2
+         AND is_active = TRUE`,
+        [refereeId, clubId]
+    );
 
-            if (refereeResult.rows.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Referee not found or inactive"
-                });
-            }
-        }
+    if (refereeResult.rows.length === 0) {
+        return res.status(404).json({
+            success: false,
+            message: "Referee not found or inactive in your club"
+        });
+    }
+}
 
         // Create match with club_id
         const result = await pool.query(
@@ -1912,27 +1913,28 @@ const createClubDoublesMatch = async (req, res) => {
             });
         }
 
-        // Validate referee
-        let refereeName = null;
+       // Validate referee belongs to this club
+let refereeName = null;
 
-        if (refereeId) {
-            const refereeResult = await pool.query(
-                `SELECT id, name
-                 FROM referees
-                 WHERE id = $1
-                 AND is_active = TRUE`,
-                [refereeId]
-            );
+if (refereeId) {
+    const refereeResult = await pool.query(
+        `SELECT id, name
+         FROM referees
+         WHERE id = $1
+         AND club_id = $2
+         AND is_active = TRUE`,
+        [refereeId, clubId]
+    );
 
-            if (refereeResult.rows.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Referee not found or inactive"
-                });
-            }
+    if (refereeResult.rows.length === 0) {
+        return res.status(404).json({
+            success: false,
+            message: "Referee not found or inactive in your club"
+        });
+    }
 
-            refereeName = refereeResult.rows[0].name;
-        }
+    refereeName = refereeResult.rows[0].name;
+}
 
         // Create doubles match with club_id
         const result = await pool.query(
@@ -2031,19 +2033,19 @@ const updateClubMatch = async (req, res) => {
 
         if (refereeId !== undefined) {
             if (refereeId !== null) {
-                const refereeResult = await pool.query(
+               const refereeResult = await pool.query(
                     `SELECT id
-                     FROM referees
-                     WHERE id = $1
-                     AND is_active = TRUE`,
-                    [refereeId]
+                    FROM referees
+                    WHERE id = $1
+                    AND club_id = $2
+                    AND is_active = TRUE`,
+                    [refereeId, clubId]
                 );
 
                 if (refereeResult.rows.length === 0) {
                     return res.status(404).json({
                         success: false,
-                        message: "Referee not found or inactive"
-                    });
+                        message: "Referee not found or inactive in your club"                    });
                 }
             }
 
@@ -2199,23 +2201,23 @@ const updateClubDoublesMatch = async (req, res) => {
             if (refereeId !== null) {
                 const refereeResult = await pool.query(
                     `SELECT id
-                     FROM referees
-                     WHERE id = $1
-                     AND is_active = TRUE`,
-                    [refereeId]
+                    FROM referees
+                    WHERE id = $1
+                    AND club_id = $2
+                    AND is_active = TRUE`,
+                    [refereeId, clubId]
                 );
 
                 if (refereeResult.rows.length === 0) {
                     return res.status(404).json({
                         success: false,
-                        message: "Referee not found or inactive"
+                        message: "Referee not found or inactive in your club"
                     });
                 }
             }
 
             fieldsToUpdate.referee_id = refereeId;
         }
-
         if (court !== undefined) {
             fieldsToUpdate.court = court;
         }
@@ -2344,6 +2346,344 @@ const cancelClubDoublesMatch = async (req, res) => {
 };
 
 
+const getAllClubReferees = async (req, res) => {
+    try {
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const result = await pool.query(
+            `SELECT
+                id,
+                name,
+                email,
+                phone,
+                is_active,
+                created_at
+             FROM referees
+             WHERE club_id = $1
+             AND is_active = TRUE
+             ORDER BY created_at DESC`,
+            [clubId]
+        );
+
+        return res.status(200).json({
+            success: true,
+            count: result.rows.length,
+            referees: result.rows
+        });
+
+    } catch (error) {
+        console.error("Get club referees error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get referees"
+        });
+    }
+};
+
+
+const createClubReferee = async (req, res) => {
+    try {
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const { name, email, phone, password } = req.body;
+
+        if (!name || !phone || !password) {
+            return res.status(400).json({
+                success: false,
+                message: "Name, phone and password are required"
+            });
+        }
+
+        const existingReferee = await pool.query(
+            `SELECT id
+             FROM referees
+             WHERE club_id = $1
+             AND (phone = $2 OR ($3::varchar IS NOT NULL AND email = $3))`,
+            [clubId, phone, email || null]
+        );
+
+        if (existingReferee.rows.length > 0) {
+            return res.status(409).json({
+                success: false,
+                message: "A referee with this phone or email already exists in your club"
+            });
+        }
+
+        const hashedPassword = await hashPassword(password);
+
+        const result = await pool.query(
+            `INSERT INTO referees (
+                name,
+                email,
+                phone,
+                password_hash,
+                club_id
+            )
+            VALUES ($1, $2, $3, $4, $5)
+            RETURNING
+                id,
+                name,
+                email,
+                phone,
+                is_active,
+                club_id,
+                created_at`,
+            [
+                name.trim(),
+                email?.trim() || null,
+                phone.trim(),
+                hashedPassword,
+                clubId
+            ]
+        );
+
+        return res.status(201).json({
+            success: true,
+            message: "Referee created successfully",
+            referee: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Create club referee error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to create referee"
+        });
+    }
+};
+
+
+const getClubRefereeById = async (req, res) => {
+    try {
+        const { refereeId } = req.params;
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const result = await pool.query(
+            `SELECT
+                id,
+                name,
+                email,
+                phone,
+                is_active,
+                created_at
+             FROM referees
+             WHERE id = $1
+             AND club_id = $2`,
+            [refereeId, clubId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Referee not found in your club"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            referee: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Get club referee by ID error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get referee details"
+        });
+    }
+};
+
+
+const updateClubReferee = async (req, res) => {
+    try {
+        const { refereeId } = req.params;
+        const clubId = req.user.clubId;
+        const { name, email, phone } = req.body;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const fieldsToUpdate = {};
+
+        if (name !== undefined) {
+            if (!name.trim()) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Name cannot be empty"
+                });
+            }
+
+            fieldsToUpdate.name = name.trim();
+        }
+
+        if (email !== undefined) {
+            fieldsToUpdate.email = email?.trim() || null;
+        }
+
+        if (phone !== undefined) {
+            if (!phone.trim()) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Phone cannot be empty"
+                });
+            }
+
+            fieldsToUpdate.phone = phone.trim();
+        }
+
+        if (Object.keys(fieldsToUpdate).length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "No fields to update"
+            });
+        }
+
+        const queryParams = [];
+        let paramIndex = 1;
+
+        const setClauses = Object.keys(fieldsToUpdate).map(key => {
+            queryParams.push(fieldsToUpdate[key]);
+            return `${key} = $${paramIndex++}`;
+        });
+
+        queryParams.push(refereeId);
+        const refereeIdParam = paramIndex++;
+
+        queryParams.push(clubId);
+
+        const result = await pool.query(
+            `UPDATE referees
+             SET ${setClauses.join(", ")}
+             WHERE id = $${refereeIdParam}
+             AND club_id = $${paramIndex}
+             RETURNING
+                id,
+                name,
+                email,
+                phone,
+                is_active,
+                club_id,
+                created_at`,
+            queryParams
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Referee not found in your club"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Referee updated successfully",
+            referee: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Update club referee error:", error);
+
+        if (error.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "A referee with this email or phone already exists in your club"
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update referee"
+        });
+    }
+};
+
+const updateClubRefereeStatus = async (req, res) => {
+    try {
+        const { refereeId } = req.params;
+        const { isActive } = req.body || {};
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        if (typeof isActive !== "boolean") {
+            return res.status(400).json({
+                success: false,
+                message: "isActive must be true or false"
+            });
+        }
+
+        const result = await pool.query(
+            `UPDATE referees
+             SET is_active = $1
+             WHERE id = $2
+             AND club_id = $3
+             RETURNING
+                id,
+                name,
+                email,
+                phone,
+                is_active,
+                club_id`,
+            [isActive, refereeId, clubId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Referee not found in your club"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: isActive
+                ? "Referee activated successfully"
+                : "Referee deactivated successfully",
+            referee: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Update club referee status error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update referee status"
+        });
+    }
+};
 
 
 module.exports = {
@@ -2371,5 +2711,12 @@ module.exports = {
     cancelClubMatch,
 
     updateClubDoublesMatch,
-    cancelClubDoublesMatch
+    cancelClubDoublesMatch,
+
+
+    getAllClubReferees,
+    createClubReferee,
+    getClubRefereeById,
+    updateClubReferee,
+    updateClubRefereeStatus
 };

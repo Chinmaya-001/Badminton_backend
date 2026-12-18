@@ -30,7 +30,14 @@ const {
     cancelClubMatch,
 
     updateClubDoublesMatch,
-    cancelClubDoublesMatch
+    cancelClubDoublesMatch,
+
+
+    getAllClubReferees,
+    createClubReferee,
+    getClubRefereeById,
+    updateClubReferee,
+    updateClubRefereeStatus
 
 } = require("../controllers/clubAdminController");
 
@@ -69,4 +76,12 @@ router.delete("/matches/:matchId", cancelClubMatch);
 
 router.patch("/doubles-matches/:matchId", updateClubDoublesMatch);
 router.delete("/doubles-matches/:matchId", cancelClubDoublesMatch);
+
+// Referees
+router.get("/referees", getAllClubReferees);
+router.post("/referees", createClubReferee);
+router.get("/referees/:refereeId", getClubRefereeById);
+router.patch("/referees/:refereeId", updateClubReferee);
+router.patch("/referees/:refereeId/status", updateClubRefereeStatus);
+
 module.exports = router;
