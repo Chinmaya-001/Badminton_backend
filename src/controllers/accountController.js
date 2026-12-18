@@ -500,9 +500,60 @@ const deleteMyPlayer = async (req, res) => {
     }
 };
 
+const deletePlayerById = async (req, res) => {
+    const playerId = Number(req.params.playerId);
+    const { password } = req.body || {};
+
+    if (!Number.isInteger(playerId) || playerId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "A valid player ID is required"
+        });
+    }
+
+    if (!password) {
+        return res.status(400).json({
+            success: false,
+            message: "Player password is required"
+        });
+    }
+
+    try {
+        const result = await pool.query(
+            `SELECT password_hash
+             FROM players
+             WHERE id = $1`,
+            [playerId]
+        );
+
+        if (
+            result.rows.length === 0 ||
+            !result.rows[0].password_hash ||
+            !(await comparePassword(password, result.rows[0].password_hash))
+        ) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid player ID or password"
+            });
+        }
+
+        return deleteMyPlayer({
+            user: { id: playerId }
+        }, res);
+    } catch (error) {
+        console.error("Verify player deletion error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to verify player account"
+        });
+    }
+};
+
 
 module.exports = {
     updateProfile,
     updatePassword,
-    deleteMyPlayer
+    deleteMyPlayer,
+    deletePlayerById
 };

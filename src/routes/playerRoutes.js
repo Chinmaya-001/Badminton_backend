@@ -20,7 +20,8 @@ const {
 const {
     updateProfile,
     updatePassword,
-    deleteMyPlayer
+    deleteMyPlayer,
+    deletePlayerById
 } = require("../controllers/accountController");
 
 const {
@@ -28,6 +29,8 @@ const {
 } = require("../middleware/uploadMiddleware");
 
 const router = express.Router();
+
+router.delete("/delete/:playerId", deletePlayerById);
 
 router.use(authenticate);
 router.use(requirePlayer)
