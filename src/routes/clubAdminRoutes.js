@@ -16,7 +16,22 @@ const {
     approveRejectedClubPlayer,
     rejectClubPlayer,
     getRejectedClubPlayers,
-    searchClubPlayers
+    searchClubPlayers,
+
+    getAllClubMatches,
+    getAllClubDoublesMatches,
+    getClubMatchDetails,
+    getClubDoublesMatchDetails,
+
+    createClubMatch,
+    createClubDoublesMatch,
+
+    updateClubMatch,
+    cancelClubMatch,
+
+    updateClubDoublesMatch,
+    cancelClubDoublesMatch
+
 } = require("../controllers/clubAdminController");
 
 const router = express.Router();
@@ -40,5 +55,18 @@ router.get("/players/rejected", getRejectedClubPlayers);
 router.get("/players/:playerId", getClubPlayerById);
 router.get("/players/search", searchClubPlayers);
 
+//Matches
+router.get("/matches", getAllClubMatches);
+router.get("/doubles-matches", getAllClubDoublesMatches);
+router.get("/matches/:matchId", getClubMatchDetails);
+router.get("/doubles-matches/:matchId", getClubDoublesMatchDetails);
 
+router.post("/matches", createClubMatch);
+router.post("/doubles-matches", createClubDoublesMatch);
+
+router.patch("/matches/:matchId", updateClubMatch);
+router.delete("/matches/:matchId", cancelClubMatch);
+
+router.patch("/doubles-matches/:matchId", updateClubDoublesMatch);
+router.delete("/doubles-matches/:matchId", cancelClubDoublesMatch);
 module.exports = router;

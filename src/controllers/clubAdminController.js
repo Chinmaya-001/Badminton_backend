@@ -1028,9 +1028,1328 @@ const getClubPlayerById = async (req, res) => {
 };
 
 
+
+const getAllClubMatches = async (req, res) => {
+    try {
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const allowedStatuses = [
+            "SCHEDULED",
+            "LIVE",
+            "COMPLETED",
+            "CANCELLED"
+        ];
+
+        const requestedStatus = req.query.status;
+        let status;
+
+        if (requestedStatus !== undefined) {
+            if (typeof requestedStatus !== "string") {
+                return res.status(400).json({
+                    success: false,
+                    message: `Status must be one of: ${allowedStatuses.join(", ")}`
+                });
+            }
+
+            status = requestedStatus.trim().toUpperCase();
+
+            if (!allowedStatuses.includes(status)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Status must be one of: ${allowedStatuses.join(", ")}`
+                });
+            }
+        }
+
+        const params = status
+            ? [clubId, status]
+            : [clubId];
+
+        const result = await pool.query(
+            `WITH ranked_players AS (
+                SELECT
+                    id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            rating DESC,
+                            wins DESC,
+                            losses ASC,
+                            created_at ASC,
+                            id ASC
+                    ) AS rank
+                FROM public.players
+                WHERE club_id = $1
+                AND approval_status = 'APPROVED'
+            )
+            SELECT
+                m.id,
+                m.status,
+                m.court,
+                m.scheduled_at,
+                m.started_at,
+                m.completed_at,
+                m.winner_id,
+                m.current_set,
+                m.current_player1_score,
+                m.current_player2_score,
+
+                p1.id AS player1_id,
+                p1.name AS player1_name,
+                p1.rating AS player1_rating,
+                rp1.rank AS player1_rank,
+
+                p2.id AS player2_id,
+                p2.name AS player2_name,
+                p2.rating AS player2_rating,
+                rp2.rank AS player2_rank,
+
+                r.id AS referee_id,
+                r.name AS referee_name
+
+            FROM public.matches m
+
+            JOIN public.players p1
+                ON m.player1_id = p1.id
+
+            JOIN public.players p2
+                ON m.player2_id = p2.id
+
+            LEFT JOIN ranked_players rp1
+                ON p1.id = rp1.id
+
+            LEFT JOIN ranked_players rp2
+                ON p2.id = rp2.id
+
+            LEFT JOIN public.referees r
+                ON m.referee_id = r.id
+
+            WHERE m.club_id = $1
+            ${status ? "AND m.status = $2" : ""}
+
+            ORDER BY m.scheduled_at DESC`,
+            params
+        );
+
+        const matches = result.rows.map(match => ({
+            id: match.id,
+            status: match.status,
+            court: match.court,
+            scheduled_at: match.scheduled_at,
+            started_at: match.started_at,
+            completed_at: match.completed_at,
+            winner_id: match.winner_id,
+            currentSet: Number(match.current_set),
+
+            player1: {
+                id: match.player1_id,
+                name: match.player1_name,
+                rating: Number(match.player1_rating),
+                rank: match.player1_rank === null
+                    ? null
+                    : Number(match.player1_rank),
+                score: Number(match.current_player1_score)
+            },
+
+            player2: {
+                id: match.player2_id,
+                name: match.player2_name,
+                rating: Number(match.player2_rating),
+                rank: match.player2_rank === null
+                    ? null
+                    : Number(match.player2_rank),
+                score: Number(match.current_player2_score)
+            },
+
+            referee_id: match.referee_id,
+            referee_name: match.referee_name
+        }));
+
+        return res.status(200).json({
+            success: true,
+            count: matches.length,
+            matches
+        });
+
+    } catch (error) {
+        console.error("Get all club matches error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get club matches"
+        });
+    }
+};
+
+
+const getAllClubDoublesMatches = async (req, res) => {
+    try {
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const allowedStatuses = [
+            "SCHEDULED",
+            "LIVE",
+            "COMPLETED",
+            "CANCELLED"
+        ];
+
+        const requestedStatus = req.query.status;
+        let status;
+
+        if (requestedStatus !== undefined) {
+            if (typeof requestedStatus !== "string") {
+                return res.status(400).json({
+                    success: false,
+                    message: `Status must be one of: ${allowedStatuses.join(", ")}`
+                });
+            }
+
+            status = requestedStatus.trim().toUpperCase();
+
+            if (!allowedStatuses.includes(status)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Status must be one of: ${allowedStatuses.join(", ")}`
+                });
+            }
+        }
+
+        const params = status
+            ? [clubId, status]
+            : [clubId];
+
+        const result = await pool.query(
+            `WITH ranked_players AS (
+                SELECT
+                    id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            rating DESC,
+                            wins DESC,
+                            losses ASC,
+                            created_at ASC,
+                            id ASC
+                    ) AS rank
+                FROM public.players
+                WHERE club_id = $1
+                AND approval_status = 'APPROVED'
+            )
+
+            SELECT
+                dm.id,
+                dm.status,
+                dm.court,
+                dm.scheduled_at,
+                dm.started_at,
+                dm.completed_at,
+                dm.winning_team,
+                dm.number_of_sets,
+                dm.current_set,
+                dm.current_team1_score,
+                dm.current_team2_score,
+
+                p1.id AS team1_player1_id,
+                p1.name AS team1_player1_name,
+                p1.rating AS team1_player1_rating,
+                rp1.rank AS team1_player1_rank,
+
+                p2.id AS team1_player2_id,
+                p2.name AS team1_player2_name,
+                p2.rating AS team1_player2_rating,
+                rp2.rank AS team1_player2_rank,
+
+                p3.id AS team2_player1_id,
+                p3.name AS team2_player1_name,
+                p3.rating AS team2_player1_rating,
+                rp3.rank AS team2_player1_rank,
+
+                p4.id AS team2_player2_id,
+                p4.name AS team2_player2_name,
+                p4.rating AS team2_player2_rating,
+                rp4.rank AS team2_player2_rank,
+
+                r.id AS referee_id,
+                r.name AS referee_name
+
+            FROM public.doubles_matches dm
+
+            JOIN public.players p1
+                ON dm.team1_player1_id = p1.id
+
+            JOIN public.players p2
+                ON dm.team1_player2_id = p2.id
+
+            JOIN public.players p3
+                ON dm.team2_player1_id = p3.id
+
+            JOIN public.players p4
+                ON dm.team2_player2_id = p4.id
+
+            LEFT JOIN ranked_players rp1
+                ON p1.id = rp1.id
+
+            LEFT JOIN ranked_players rp2
+                ON p2.id = rp2.id
+
+            LEFT JOIN ranked_players rp3
+                ON p3.id = rp3.id
+
+            LEFT JOIN ranked_players rp4
+                ON p4.id = rp4.id
+
+            LEFT JOIN public.referees r
+                ON dm.referee_id = r.id
+
+            WHERE dm.club_id = $1
+            ${status ? "AND dm.status = $2" : ""}
+
+            ORDER BY dm.scheduled_at DESC`,
+            params
+        );
+
+        const matches = result.rows.map(match => ({
+            id: match.id,
+            status: match.status,
+            court: match.court,
+            scheduled_at: match.scheduled_at,
+            started_at: match.started_at,
+            completed_at: match.completed_at,
+            winning_team: match.winning_team,
+            number_of_sets: Number(match.number_of_sets),
+            currentSet: Number(match.current_set),
+
+            team1: {
+                player1: {
+                    id: match.team1_player1_id,
+                    name: match.team1_player1_name,
+                    rating: Number(match.team1_player1_rating),
+                    rank: match.team1_player1_rank === null
+                        ? null
+                        : Number(match.team1_player1_rank)
+                },
+                player2: {
+                    id: match.team1_player2_id,
+                    name: match.team1_player2_name,
+                    rating: Number(match.team1_player2_rating),
+                    rank: match.team1_player2_rank === null
+                        ? null
+                        : Number(match.team1_player2_rank)
+                },
+                score: Number(match.current_team1_score)
+            },
+
+            team2: {
+                player1: {
+                    id: match.team2_player1_id,
+                    name: match.team2_player1_name,
+                    rating: Number(match.team2_player1_rating),
+                    rank: match.team2_player1_rank === null
+                        ? null
+                        : Number(match.team2_player1_rank)
+                },
+                player2: {
+                    id: match.team2_player2_id,
+                    name: match.team2_player2_name,
+                    rating: Number(match.team2_player2_rating),
+                    rank: match.team2_player2_rank === null
+                        ? null
+                        : Number(match.team2_player2_rank)
+                },
+                score: Number(match.current_team2_score)
+            },
+
+            referee_id: match.referee_id,
+            referee_name: match.referee_name
+        }));
+
+        return res.status(200).json({
+            success: true,
+            count: matches.length,
+            matches
+        });
+
+    } catch (error) {
+        console.error("Get all club doubles matches error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get club doubles matches"
+        });
+    }
+};
+
+
+const getClubMatchDetails = async (req, res) => {
+    try {
+        const { matchId } = req.params;
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const matchResult = await pool.query(
+            `SELECT
+                m.id,
+                m.status,
+                m.court,
+                m.scheduled_at,
+                m.started_at,
+                m.completed_at,
+                m.winner_id,
+                m.current_set,
+                m.current_player1_score,
+                m.current_player2_score,
+                m.number_of_sets,
+
+                p1.id AS player1_id,
+                p1.name AS player1_name,
+                p1.rating AS player1_rating,
+
+                p2.id AS player2_id,
+                p2.name AS player2_name,
+                p2.rating AS player2_rating,
+
+                r.id AS referee_id,
+                r.name AS referee_name
+
+            FROM public.matches m
+
+            JOIN public.players p1
+                ON m.player1_id = p1.id
+
+            JOIN public.players p2
+                ON m.player2_id = p2.id
+
+            LEFT JOIN public.referees r
+                ON m.referee_id = r.id
+
+            WHERE m.id = $1
+            AND m.club_id = $2`,
+            [matchId, clubId]
+        );
+
+        if (matchResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Match not found in your club"
+            });
+        }
+
+        const setsResult = await pool.query(
+            `SELECT
+                set_number,
+                player1_score,
+                player2_score
+            FROM public.match_sets
+            WHERE match_id = $1
+            ORDER BY set_number`,
+            [matchId]
+        );
+
+        return res.status(200).json({
+            success: true,
+            match: matchResult.rows[0],
+            sets: setsResult.rows
+        });
+
+    } catch (error) {
+        console.error("Get club match details error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get match details"
+        });
+    }
+};
+
+
+const getClubDoublesMatchDetails = async (req, res) => {
+    try {
+        const { matchId } = req.params;
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const result = await pool.query(
+            `WITH ranked_players AS (
+                SELECT
+                    id,
+                    name,
+                    rating,
+                    photo_url,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            rating DESC,
+                            wins DESC,
+                            losses ASC,
+                            created_at ASC,
+                            id ASC
+                    ) AS rank
+                FROM players
+                WHERE approval_status = 'APPROVED'
+                  AND club_id = $2
+            )
+            SELECT
+                dm.id,
+                dm.status,
+                dm.court,
+                dm.number_of_sets,
+                dm.winning_team,
+                dm.current_set,
+                dm.current_team1_score,
+                dm.current_team2_score,
+                dm.scheduled_at,
+                dm.started_at,
+                dm.completed_at,
+                dm.created_at,
+
+                t1p1.id AS team1_player1_id,
+                t1p1.name AS team1_player1_name,
+                t1p1.rating AS team1_player1_rating,
+                t1p1.photo_url AS team1_player1_photo_url,
+                t1p1.rank AS team1_player1_rank,
+
+                t1p2.id AS team1_player2_id,
+                t1p2.name AS team1_player2_name,
+                t1p2.rating AS team1_player2_rating,
+                t1p2.photo_url AS team1_player2_photo_url,
+                t1p2.rank AS team1_player2_rank,
+
+                t2p1.id AS team2_player1_id,
+                t2p1.name AS team2_player1_name,
+                t2p1.rating AS team2_player1_rating,
+                t2p1.photo_url AS team2_player1_photo_url,
+                t2p1.rank AS team2_player1_rank,
+
+                t2p2.id AS team2_player2_id,
+                t2p2.name AS team2_player2_name,
+                t2p2.rating AS team2_player2_rating,
+                t2p2.photo_url AS team2_player2_photo_url,
+                t2p2.rank AS team2_player2_rank,
+
+                r.id AS referee_id,
+                r.name AS referee_name
+
+            FROM doubles_matches dm
+
+            JOIN ranked_players t1p1
+                ON dm.team1_player1_id = t1p1.id
+
+            JOIN ranked_players t1p2
+                ON dm.team1_player2_id = t1p2.id
+
+            JOIN ranked_players t2p1
+                ON dm.team2_player1_id = t2p1.id
+
+            JOIN ranked_players t2p2
+                ON dm.team2_player2_id = t2p2.id
+
+            LEFT JOIN referees r
+                ON dm.referee_id = r.id
+
+            WHERE dm.id = $1
+              AND dm.club_id = $2`,
+            [matchId, clubId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Doubles match not found in your club"
+            });
+        }
+
+        const matchRow = result.rows[0];
+
+        const setsResult = await pool.query(
+            `SELECT
+                set_number,
+                team1_score,
+                team2_score
+             FROM doubles_match_sets
+             WHERE doubles_match_id = $1
+             ORDER BY set_number ASC`,
+            [matchId]
+        );
+
+        const sets = setsResult.rows.map(s => ({
+            setNumber: Number(s.set_number),
+            team1Score: Number(s.team1_score),
+            team2Score: Number(s.team2_score)
+        }));
+
+        const [
+            team1Player1PhotoUrl,
+            team1Player2PhotoUrl,
+            team2Player1PhotoUrl,
+            team2Player2PhotoUrl
+        ] = await Promise.all([
+            getPhotoSignedUrl(matchRow.team1_player1_photo_url),
+            getPhotoSignedUrl(matchRow.team1_player2_photo_url),
+            getPhotoSignedUrl(matchRow.team2_player1_photo_url),
+            getPhotoSignedUrl(matchRow.team2_player2_photo_url)
+        ]);
+
+        const match = formatDoublesMatch(matchRow, sets);
+
+        match.team1.player1.photoUrl = team1Player1PhotoUrl;
+        match.team1.player2.photoUrl = team1Player2PhotoUrl;
+        match.team2.player1.photoUrl = team2Player1PhotoUrl;
+        match.team2.player2.photoUrl = team2Player2PhotoUrl;
+
+        return res.status(200).json({
+            success: true,
+            match
+        });
+
+    } catch (error) {
+        console.error("Get club doubles match details error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get doubles match details"
+        });
+    }
+};
+
+
+
+const createClubMatch = async (req, res) => {
+    try {
+        const adminId = req.user.id;
+        const clubId = req.user.clubId;
+
+        const {
+            player1Id,
+            player2Id,
+            refereeId,
+            court,
+            scheduledAt,
+            numberOfSets
+        } = req.body;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        if (!player1Id || !player2Id || !scheduledAt) {
+            return res.status(400).json({
+                success: false,
+                message: "player1Id, player2Id and scheduledAt are required"
+            });
+        }
+
+        const setsToPlay = numberOfSets ? Number(numberOfSets) : 3;
+
+        if (![1, 3, 5].includes(setsToPlay)) {
+            return res.status(400).json({
+                success: false,
+                message: "numberOfSets must be 1, 3, or 5"
+            });
+        }
+
+        if (Number(player1Id) === Number(player2Id)) {
+            return res.status(400).json({
+                success: false,
+                message: "A player cannot play against themselves"
+            });
+        }
+
+        // Check that both players belong to this club
+        const playersResult = await pool.query(
+            `SELECT id, name, rating
+             FROM players
+             WHERE id IN ($1, $2)
+             AND club_id = $3
+             AND approval_status = 'APPROVED'`,
+            [player1Id, player2Id, clubId]
+        );
+
+        if (playersResult.rows.length !== 2) {
+            return res.status(404).json({
+                success: false,
+                message: "One or both players not found in your club"
+            });
+        }
+
+        // Check admin
+        const adminResult = await pool.query(
+            `SELECT id
+             FROM admins
+             WHERE id = $1
+             AND is_active = TRUE`,
+            [adminId]
+        );
+
+        if (adminResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Admin not found or inactive"
+            });
+        }
+
+        // Check referee
+        if (refereeId) {
+            const refereeResult = await pool.query(
+                `SELECT id
+                 FROM referees
+                 WHERE id = $1
+                 AND is_active = TRUE`,
+                [refereeId]
+            );
+
+            if (refereeResult.rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Referee not found or inactive"
+                });
+            }
+        }
+
+        // Create match with club_id
+        const result = await pool.query(
+            `INSERT INTO matches
+            (
+                player1_id,
+                player2_id,
+                referee_id,
+                court,
+                scheduled_at,
+                status,
+                created_by_admin_id,
+                number_of_sets,
+                club_id
+            )
+            VALUES ($1, $2, $3, $4, $5, 'SCHEDULED', $6, $7, $8)
+            RETURNING
+                id,
+                player1_id,
+                player2_id,
+                referee_id,
+                court,
+                scheduled_at,
+                status,
+                created_by_admin_id,
+                number_of_sets,
+                club_id,
+                created_at`,
+            [
+                player1Id,
+                player2Id,
+                refereeId || null,
+                court || null,
+                scheduledAt,
+                adminId,
+                setsToPlay,
+                clubId
+            ]
+        );
+
+        return res.status(201).json({
+            success: true,
+            message: "Match scheduled successfully",
+            match: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Create club match error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to create match"
+        });
+    }
+};
+
+
+const createClubDoublesMatch = async (req, res) => {
+    try {
+        const adminId = req.user.id;
+        const clubId = req.user.clubId;
+
+        const {
+            team1Player1Id,
+            team1Player2Id,
+            team2Player1Id,
+            team2Player2Id,
+            refereeId,
+            court,
+            scheduledAt,
+            numberOfSets
+        } = req.body;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        if (
+            !team1Player1Id ||
+            !team1Player2Id ||
+            !team2Player1Id ||
+            !team2Player2Id ||
+            !scheduledAt
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "All four player IDs and scheduledAt are required"
+            });
+        }
+
+        const setsToPlay = numberOfSets ? Number(numberOfSets) : 3;
+
+        if (![1, 3, 5].includes(setsToPlay)) {
+            return res.status(400).json({
+                success: false,
+                message: "numberOfSets must be 1, 3, or 5"
+            });
+        }
+
+        const playerIds = [
+            Number(team1Player1Id),
+            Number(team1Player2Id),
+            Number(team2Player1Id),
+            Number(team2Player2Id)
+        ];
+
+        if (
+            playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid player ID"
+            });
+        }
+
+        const uniqueIds = new Set(playerIds);
+
+        if (uniqueIds.size !== 4) {
+            return res.status(400).json({
+                success: false,
+                message: "All 4 players must be different"
+            });
+        }
+
+        // Validate all four approved players belong to this club
+        const playersResult = await pool.query(
+            `WITH ranked_players AS (
+                SELECT
+                    id,
+                    name,
+                    rating,
+                    photo_url,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            rating DESC,
+                            wins DESC,
+                            losses ASC,
+                            created_at ASC,
+                            id ASC
+                    ) AS rank
+                FROM players
+                WHERE approval_status = 'APPROVED'
+                AND club_id = $5
+            )
+            SELECT id, name, rating, photo_url, rank
+            FROM ranked_players
+            WHERE id IN ($1, $2, $3, $4)`,
+            [
+                team1Player1Id,
+                team1Player2Id,
+                team2Player1Id,
+                team2Player2Id,
+                clubId
+            ]
+        );
+
+        if (playersResult.rows.length !== 4) {
+            return res.status(404).json({
+                success: false,
+                message: "One or more players not found in your club"
+            });
+        }
+
+        // Validate admin
+        const adminResult = await pool.query(
+            `SELECT id
+             FROM admins
+             WHERE id = $1
+             AND is_active = TRUE`,
+            [adminId]
+        );
+
+        if (adminResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Admin not found or inactive"
+            });
+        }
+
+        // Validate referee
+        let refereeName = null;
+
+        if (refereeId) {
+            const refereeResult = await pool.query(
+                `SELECT id, name
+                 FROM referees
+                 WHERE id = $1
+                 AND is_active = TRUE`,
+                [refereeId]
+            );
+
+            if (refereeResult.rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Referee not found or inactive"
+                });
+            }
+
+            refereeName = refereeResult.rows[0].name;
+        }
+
+        // Create doubles match with club_id
+        const result = await pool.query(
+            `INSERT INTO doubles_matches
+            (
+                team1_player1_id,
+                team1_player2_id,
+                team2_player1_id,
+                team2_player2_id,
+                referee_id,
+                court,
+                scheduled_at,
+                status,
+                created_by_admin_id,
+                number_of_sets,
+                club_id
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'SCHEDULED', $8, $9, $10)
+            RETURNING *`,
+            [
+                team1Player1Id,
+                team1Player2Id,
+                team2Player1Id,
+                team2Player2Id,
+                refereeId || null,
+                court || null,
+                scheduledAt,
+                adminId,
+                setsToPlay,
+                clubId
+            ]
+        );
+
+        const playerMap = {};
+
+        playersResult.rows.forEach(p => {
+            playerMap[Number(p.id)] = p;
+        });
+
+        const createdMatch = result.rows[0];
+
+        const matchResponse = formatDoublesMatch({
+            ...createdMatch,
+            referee_name: refereeName,
+
+            team1_player1_name: playerMap[Number(team1Player1Id)].name,
+            team1_player1_rating: playerMap[Number(team1Player1Id)].rating,
+            team1_player1_rank: playerMap[Number(team1Player1Id)].rank,
+
+            team1_player2_name: playerMap[Number(team1Player2Id)].name,
+            team1_player2_rating: playerMap[Number(team1Player2Id)].rating,
+            team1_player2_rank: playerMap[Number(team1Player2Id)].rank,
+
+            team2_player1_name: playerMap[Number(team2Player1Id)].name,
+            team2_player1_rating: playerMap[Number(team2Player1Id)].rating,
+            team2_player1_rank: playerMap[Number(team2Player1Id)].rank,
+
+            team2_player2_name: playerMap[Number(team2Player2Id)].name,
+            team2_player2_rating: playerMap[Number(team2Player2Id)].rating,
+            team2_player2_rank: playerMap[Number(team2Player2Id)].rank
+        });
+
+        return res.status(201).json({
+            success: true,
+            message: "Doubles match scheduled successfully",
+            match: matchResponse
+        });
+
+    } catch (error) {
+        console.error("Create club doubles match error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to create doubles match"
+        });
+    }
+};
+
+
+
+const updateClubMatch = async (req, res) => {
+    try {
+        const { matchId } = req.params;
+        const clubId = req.user.clubId;
+
+        const { refereeId, court, scheduledAt } = req.body;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const fieldsToUpdate = {};
+
+        if (refereeId !== undefined) {
+            if (refereeId !== null) {
+                const refereeResult = await pool.query(
+                    `SELECT id
+                     FROM referees
+                     WHERE id = $1
+                     AND is_active = TRUE`,
+                    [refereeId]
+                );
+
+                if (refereeResult.rows.length === 0) {
+                    return res.status(404).json({
+                        success: false,
+                        message: "Referee not found or inactive"
+                    });
+                }
+            }
+
+            fieldsToUpdate.referee_id = refereeId;
+        }
+
+        if (court !== undefined) {
+            fieldsToUpdate.court = court;
+        }
+
+        if (scheduledAt !== undefined) {
+            fieldsToUpdate.scheduled_at = scheduledAt;
+        }
+
+        if (Object.keys(fieldsToUpdate).length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "No fields to update"
+            });
+        }
+
+        const queryParams = [];
+        let paramIndex = 1;
+
+        const setClauses = Object.keys(fieldsToUpdate).map(key => {
+            queryParams.push(fieldsToUpdate[key]);
+            return `${key} = $${paramIndex++}`;
+        });
+
+        queryParams.push(matchId);
+        const matchIdParam = paramIndex++;
+
+        queryParams.push(clubId);
+
+        const result = await pool.query(
+            `UPDATE matches
+             SET ${setClauses.join(", ")}
+             WHERE id = $${matchIdParam}
+             AND club_id = $${paramIndex}
+             AND status = 'SCHEDULED'
+             RETURNING
+                id,
+                player1_id,
+                player2_id,
+                referee_id,
+                court,
+                scheduled_at,
+                status,
+                club_id`,
+            queryParams
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Match cannot be updated or does not belong to your club"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Match updated successfully",
+            match: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Update club match error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update match"
+        });
+    }
+};
+
+
+
+const cancelClubMatch = async (req, res) => {
+    try {
+        const { matchId } = req.params;
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const result = await pool.query(
+            `UPDATE matches
+             SET
+                status = 'CANCELLED',
+                cancellation_reason = 'ADMIN_CANCELLED'
+             WHERE id = $1
+             AND club_id = $2
+             AND status = 'SCHEDULED'
+             RETURNING
+                id,
+                player1_id,
+                player2_id,
+                referee_id,
+                court,
+                scheduled_at,
+                status,
+                cancellation_reason,
+                club_id`,
+            [matchId, clubId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Only scheduled matches belonging to your club can be cancelled"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Match cancelled successfully",
+            match: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Cancel club match error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to cancel match"
+        });
+    }
+};
+
+
+
+const updateClubDoublesMatch = async (req, res) => {
+    try {
+        const { matchId } = req.params;
+        const clubId = req.user.clubId;
+
+        const { refereeId, court, scheduledAt } = req.body;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const fieldsToUpdate = {};
+
+        if (refereeId !== undefined) {
+            if (refereeId !== null) {
+                const refereeResult = await pool.query(
+                    `SELECT id
+                     FROM referees
+                     WHERE id = $1
+                     AND is_active = TRUE`,
+                    [refereeId]
+                );
+
+                if (refereeResult.rows.length === 0) {
+                    return res.status(404).json({
+                        success: false,
+                        message: "Referee not found or inactive"
+                    });
+                }
+            }
+
+            fieldsToUpdate.referee_id = refereeId;
+        }
+
+        if (court !== undefined) {
+            fieldsToUpdate.court = court;
+        }
+
+        if (scheduledAt !== undefined) {
+            fieldsToUpdate.scheduled_at = scheduledAt;
+        }
+
+        if (Object.keys(fieldsToUpdate).length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "No fields to update"
+            });
+        }
+
+        const queryParams = [];
+        let paramIndex = 1;
+
+        const setClauses = Object.keys(fieldsToUpdate).map(key => {
+            queryParams.push(fieldsToUpdate[key]);
+            return `${key} = $${paramIndex++}`;
+        });
+
+        queryParams.push(matchId);
+        const matchIdParam = paramIndex++;
+
+        queryParams.push(clubId);
+
+        const result = await pool.query(
+            `UPDATE doubles_matches
+             SET ${setClauses.join(", ")}
+             WHERE id = $${matchIdParam}
+             AND club_id = $${paramIndex}
+             AND status = 'SCHEDULED'
+             RETURNING
+                id,
+                team1_player1_id,
+                team1_player2_id,
+                team2_player1_id,
+                team2_player2_id,
+                referee_id,
+                court,
+                scheduled_at,
+                status,
+                club_id`,
+            queryParams
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Doubles match cannot be updated or does not belong to your club"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Doubles match updated successfully",
+            match: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Update club doubles match error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update doubles match"
+        });
+    }
+};
+
+
+const cancelClubDoublesMatch = async (req, res) => {
+    try {
+        const { matchId } = req.params;
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const result = await pool.query(
+            `UPDATE doubles_matches
+             SET status = 'CANCELLED'
+             WHERE id = $1
+             AND club_id = $2
+             AND status = 'SCHEDULED'
+             RETURNING
+                id,
+                team1_player1_id,
+                team1_player2_id,
+                team2_player1_id,
+                team2_player2_id,
+                referee_id,
+                court,
+                scheduled_at,
+                status,
+                club_id`,
+            [matchId, clubId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Only scheduled doubles matches belonging to your club can be cancelled"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Doubles match cancelled successfully",
+            match: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Cancel club doubles match error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to cancel doubles match"
+        });
+    }
+};
+
+
+
+
 module.exports = {
     getClubAdminProfile,
     getClubAdminDashboard,
+
     getAllClubPlayers,
     getPendingClubPlayers,
     approveClubPlayer,
@@ -1038,5 +2357,19 @@ module.exports = {
     rejectClubPlayer,
     getRejectedClubPlayers,
     searchClubPlayers,
-    getClubPlayerById
+    getClubPlayerById,
+
+    getAllClubMatches,
+    getAllClubDoublesMatches,
+    getClubMatchDetails,
+    getClubDoublesMatchDetails,
+
+    createClubMatch,
+    createClubDoublesMatch,
+
+    updateClubMatch,
+    cancelClubMatch,
+
+    updateClubDoublesMatch,
+    cancelClubDoublesMatch
 };
