@@ -1,5 +1,6 @@
 const pool = require("../config/database");
 const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
 
 const {
     comparePassword,
@@ -23,10 +24,11 @@ const adminLogin = async (req, res) => {
                 name,
                 email,
                 password_hash,
-                is_active
+                is_active,
+                role
              FROM admins
-             WHERE email = $1`,
-            [email]
+             WHERE LOWER(email) = LOWER($1)`,
+            [email.trim()]
         );
 
         if (result.rows.length === 0) {
@@ -45,6 +47,13 @@ const adminLogin = async (req, res) => {
             });
         }
 
+        if (!["SUPER_ADMIN", "CLUB_ADMIN"].includes(admin.role)) {
+            return res.status(403).json({
+                success: false,
+                message: "Invalid admin role"
+            });
+        }
+
         const passwordMatch = await comparePassword(
             password,
             admin.password_hash
@@ -60,7 +69,7 @@ const adminLogin = async (req, res) => {
         const token = jwt.sign(
             {
                 id: admin.id,
-                role: "ADMIN"
+                role: admin.role
             },
             process.env.JWT_SECRET,
             {
@@ -68,7 +77,7 @@ const adminLogin = async (req, res) => {
             }
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             message: "Login successful",
             token,
@@ -76,20 +85,20 @@ const adminLogin = async (req, res) => {
                 id: admin.id,
                 name: admin.name,
                 email: admin.email,
-                role: "ADMIN"
+                role: admin.role
             }
         });
 
     } catch (error) {
         console.error("Admin login error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
-            message: "Login failed",
-            error: error.message
+            message: "Login failed"
         });
     }
 };
+
 
 const refereeLogin = async (req, res) => {
     try {
@@ -303,13 +312,62 @@ const playerRegister = async (req, res) => {
             email,
             phone,
             password,
-            gender
+            gender,
+            clubCode
         } = req.body;
 
         if (!name || !email || !phone || !password) {
             return res.status(400).json({
                 success: false,
                 message: "Name, email, phone and password are required"
+            });
+        }
+
+        if (!clubCode || !clubCode.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Club registration code is required"
+            });
+        }
+
+        const normalizedClubCode = clubCode.trim().toUpperCase();
+        const clubCodePrefix = normalizedClubCode.substring(0, 10);
+
+        const clubResult = await pool.query(
+            `SELECT id, 
+            name, 
+            status, 
+            club_code_hash
+     FROM public.clubs
+     WHERE club_code_prefix = $1`,
+            [clubCodePrefix]
+        );
+
+        if (clubResult.rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid club registration code"
+            });
+        }
+
+        const club = clubResult.rows[0];
+
+        if (club.status !== "ACTIVE") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid club registration code"
+            });
+        }
+
+        const isValidClubCode = await bcrypt.compare(
+            normalizedClubCode,
+            club.club_code_hash
+        );
+
+        if (!isValidClubCode) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid club registration code"
             });
         }
 
@@ -371,43 +429,49 @@ const playerRegister = async (req, res) => {
         // Create player in database
         const insertResult = await pool.query(
             `INSERT INTO players
-            (
-                name,
-                email,
-                phone,
-                password_hash,
-                gender,
-                rating,
-                wins,
-                losses,
-                approval_status
-            )
-            VALUES
-            (
-                $1,
-                $2,
-                $3,
-                $4,
-                $5,
-                1000,
-                0,
-                0,
-                'PENDING'
-            )
-            RETURNING
-                id,
-                name,
-                email,
-                phone,
-                gender,
-                approval_status,
-                created_at`,
+                (
+                    name,
+                    email,
+                    phone,
+                    password_hash,
+                    gender,
+                    rating,
+                    wins,
+                    losses,
+                    approval_status,
+                    club_id,
+                    club_joined_at
+                )
+                VALUES
+                (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5,
+                    1000,
+                    0,
+                    0,
+                    'PENDING',
+                    $6,
+                    CURRENT_TIMESTAMP
+                )
+                RETURNING
+                    id,
+                    name,
+                    email,
+                    phone,
+                    gender,
+                    approval_status,
+                    club_id,
+                    created_at`,
             [
                 name.trim(),
                 email.trim(),
                 phone.trim(),
                 passwordHash,
-                genderCheck.value
+                genderCheck.value,
+                club.id
             ]
         );
 
@@ -450,8 +514,12 @@ const playerRegister = async (req, res) => {
                 phone: newPlayer.phone,
                 gender: newPlayer.gender,
                 photoUrl,
-                approvalStatus: newPlayer.approval_status
-            }
+                approvalStatus: newPlayer.approval_status,
+                club: {
+                    id: club.id,
+                    name: club.name
+                }
+        }
         });
 
     } catch (error) {
