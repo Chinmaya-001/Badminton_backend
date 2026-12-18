@@ -16,7 +16,8 @@ const getAdminProfile = async (req, res) => {
                 id,
                 name,
                 email,
-                is_active
+                is_active,
+                role
              FROM admins
              WHERE id = $1`,
             [req.user.id]
@@ -37,7 +38,7 @@ const getAdminProfile = async (req, res) => {
                 id: admin.id,
                 name: admin.name,
                 email: admin.email,
-                role: "ADMIN",
+                role: admin.role,
                 isActive: admin.is_active
             }
         });

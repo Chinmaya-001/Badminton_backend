@@ -6,6 +6,7 @@ const {
     hashPassword
 } = require("../utils/password");
 
+
 const adminLogin = async (req, res) => {
     try {
         const { email, password } = req.body;
@@ -23,10 +24,11 @@ const adminLogin = async (req, res) => {
                 name,
                 email,
                 password_hash,
-                is_active
+                is_active,
+                role
              FROM admins
-             WHERE email = $1`,
-            [email]
+             WHERE LOWER(email) = LOWER($1)`,
+            [email.trim()]
         );
 
         if (result.rows.length === 0) {
@@ -45,6 +47,13 @@ const adminLogin = async (req, res) => {
             });
         }
 
+        if (!["SUPER_ADMIN", "CLUB_ADMIN"].includes(admin.role)) {
+            return res.status(403).json({
+                success: false,
+                message: "Invalid admin role"
+            });
+        }
+
         const passwordMatch = await comparePassword(
             password,
             admin.password_hash
@@ -60,7 +69,7 @@ const adminLogin = async (req, res) => {
         const token = jwt.sign(
             {
                 id: admin.id,
-                role: "ADMIN"
+                role: admin.role
             },
             process.env.JWT_SECRET,
             {
@@ -68,7 +77,7 @@ const adminLogin = async (req, res) => {
             }
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             message: "Login successful",
             token,
@@ -76,20 +85,20 @@ const adminLogin = async (req, res) => {
                 id: admin.id,
                 name: admin.name,
                 email: admin.email,
-                role: "ADMIN"
+                role: admin.role
             }
         });
 
     } catch (error) {
         console.error("Admin login error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
-            message: "Login failed",
-            error: error.message
+            message: "Login failed"
         });
     }
 };
+
 
 const refereeLogin = async (req, res) => {
     try {

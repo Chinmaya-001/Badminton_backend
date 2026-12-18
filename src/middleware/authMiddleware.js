@@ -1,3 +1,4 @@
+
 const jwt = require("jsonwebtoken");
 
 const authenticate = (req, res, next) => {
@@ -20,10 +21,8 @@ const authenticate = (req, res, next) => {
             });
         }
 
-        const token = parts[1];
-
         const decoded = jwt.verify(
-            token,
+            parts[1],
             process.env.JWT_SECRET
         );
 
@@ -39,43 +38,35 @@ const authenticate = (req, res, next) => {
     }
 };
 
-const requireAdmin = (req, res, next) => {
-    if (!req.user || req.user.role !== "ADMIN") {
-        return res.status(403).json({
-            success: false,
-            message: "Admin access required"
-        });
-    }
+const requireRole = (...roles) => {
+    return (req, res, next) => {
+        if (!req.user || !roles.includes(req.user.role)) {
+            return res.status(403).json({
+                success: false,
+                message: "You do not have permission to access this resource"
+            });
+        }
 
-    next();
+        next();
+    };
 };
 
+// Existing platform-wide admin routes remain
+// restricted to Super Admin for now.
+const requireAdmin = requireRole("SUPER_ADMIN");
 
-const requireReferee = (req, res, next) => {
-    if (!req.user || req.user.role !== "REFEREE") {
-        return res.status(403).json({
-            success: false,
-            message: "Referee access required"
-        });
-    }
+const requireSuperAdmin = requireRole("SUPER_ADMIN");
+const requireClubAdmin = requireRole("CLUB_ADMIN");
 
-    next();
-};
-
-const requirePlayer = (req, res, next) => {
-    if (!req.user || req.user.role !== "PLAYER") {
-        return res.status(403).json({
-            success: false,
-            message: "Player access required"
-        });
-    }
-
-    next();
-};
+const requireReferee = requireRole("REFEREE");
+const requirePlayer = requireRole("PLAYER");
 
 module.exports = {
     authenticate,
+    requireRole,
     requireAdmin,
+    requireSuperAdmin,
+    requireClubAdmin,
     requireReferee,
     requirePlayer
 };
