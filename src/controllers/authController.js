@@ -1,5 +1,6 @@
 const pool = require("../config/database");
 const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
 
 const {
     comparePassword,
@@ -312,13 +313,62 @@ const playerRegister = async (req, res) => {
             email,
             phone,
             password,
-            gender
+            gender,
+            clubCode
         } = req.body;
 
         if (!name || !email || !phone || !password) {
             return res.status(400).json({
                 success: false,
                 message: "Name, email, phone and password are required"
+            });
+        }
+
+        if (!clubCode || !clubCode.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Club registration code is required"
+            });
+        }
+
+        const normalizedClubCode = clubCode.trim().toUpperCase();
+        const clubCodePrefix = normalizedClubCode.substring(0, 10);
+
+        const clubResult = await pool.query(
+            `SELECT id, 
+            name, 
+            status, 
+            club_code_hash
+     FROM public.clubs
+     WHERE club_code_prefix = $1`,
+            [clubCodePrefix]
+        );
+
+        if (clubResult.rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid club registration code"
+            });
+        }
+
+        const club = clubResult.rows[0];
+
+        if (club.status !== "ACTIVE") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid club registration code"
+            });
+        }
+
+        const isValidClubCode = await bcrypt.compare(
+            normalizedClubCode,
+            club.club_code_hash
+        );
+
+        if (!isValidClubCode) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid club registration code"
             });
         }
 
@@ -380,43 +430,49 @@ const playerRegister = async (req, res) => {
         // Create player in database
         const insertResult = await pool.query(
             `INSERT INTO players
-            (
-                name,
-                email,
-                phone,
-                password_hash,
-                gender,
-                rating,
-                wins,
-                losses,
-                approval_status
-            )
-            VALUES
-            (
-                $1,
-                $2,
-                $3,
-                $4,
-                $5,
-                1000,
-                0,
-                0,
-                'PENDING'
-            )
-            RETURNING
-                id,
-                name,
-                email,
-                phone,
-                gender,
-                approval_status,
-                created_at`,
+                (
+                    name,
+                    email,
+                    phone,
+                    password_hash,
+                    gender,
+                    rating,
+                    wins,
+                    losses,
+                    approval_status,
+                    club_id,
+                    club_joined_at
+                )
+                VALUES
+                (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5,
+                    1000,
+                    0,
+                    0,
+                    'PENDING',
+                    $6,
+                    CURRENT_TIMESTAMP
+                )
+                RETURNING
+                    id,
+                    name,
+                    email,
+                    phone,
+                    gender,
+                    approval_status,
+                    club_id,
+                    created_at`,
             [
                 name.trim(),
                 email.trim(),
                 phone.trim(),
                 passwordHash,
-                genderCheck.value
+                genderCheck.value,
+                club.id
             ]
         );
 
@@ -459,8 +515,12 @@ const playerRegister = async (req, res) => {
                 phone: newPlayer.phone,
                 gender: newPlayer.gender,
                 photoUrl,
-                approvalStatus: newPlayer.approval_status
-            }
+                approvalStatus: newPlayer.approval_status,
+                club: {
+                    id: club.id,
+                    name: club.name
+                }
+        }
         });
 
     } catch (error) {
