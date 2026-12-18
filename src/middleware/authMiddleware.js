@@ -38,19 +38,15 @@ const authenticate = async (req, res, next) => {
 
         req.user = decoded;
 
-        // Load the assigned club for Club Admins.
         if (decoded.role === "CLUB_ADMIN") {
-
             const result = await pool.query(
                 `SELECT
                     ca.club_id,
                     c.name AS club_name,
                     c.status AS club_status
                  FROM public.club_admins ca
-                 JOIN public.clubs c
-                    ON c.id = ca.club_id
-                 JOIN public.admins a
-                    ON a.id = ca.admin_id
+                 JOIN public.clubs c ON c.id = ca.club_id
+                 JOIN public.admins a ON a.id = ca.admin_id
                  WHERE ca.admin_id = $1
                    AND a.is_active = true
                    AND a.role = 'CLUB_ADMIN'
@@ -78,6 +74,80 @@ const authenticate = async (req, res, next) => {
             req.user.clubName = club.club_name;
         }
 
+        if (decoded.role === "PLAYER") {
+            const result = await pool.query(
+                `SELECT
+                    p.club_id,
+                    c.name AS club_name,
+                    c.status AS club_status
+                 FROM public.players p
+                 LEFT JOIN public.clubs c ON c.id = p.club_id
+                 WHERE p.id = $1
+                   AND p.is_active = true
+                   AND p.approval_status = 'APPROVED'`,
+                [decoded.id]
+            );
+
+            if (result.rows.length === 0) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Player account is inactive or not approved"
+                });
+            }
+
+            const player = result.rows[0];
+
+            if (!player.club_id) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Player is not assigned to a club"
+                });
+            }
+
+            if (player.club_status !== "ACTIVE") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Your club is currently inactive or suspended"
+                });
+            }
+
+            req.user.clubId = player.club_id;
+            req.user.clubName = player.club_name;
+        }
+
+        if (decoded.role === "REFEREE") {
+            const result = await pool.query(
+                `SELECT
+                    r.club_id,
+                    c.name AS club_name,
+                    c.status AS club_status
+                 FROM public.referees r
+                 JOIN public.clubs c ON c.id = r.club_id
+                 WHERE r.id = $1
+                   AND r.is_active = true`,
+                [decoded.id]
+            );
+
+            if (result.rows.length === 0) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Referee account is inactive or not assigned to a club"
+                });
+            }
+
+            const referee = result.rows[0];
+
+            if (referee.club_status !== "ACTIVE") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Your club is currently inactive or suspended"
+                });
+            }
+
+            req.user.clubId = referee.club_id;
+            req.user.clubName = referee.club_name;
+        }
+
         next();
 
     } catch (error) {
@@ -89,6 +159,7 @@ const authenticate = async (req, res, next) => {
         });
     }
 };
+
 
 const requireRole = (...roles) => {
     return (req, res, next) => {
