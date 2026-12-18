@@ -7,7 +7,6 @@ const {
     hashPassword
 } = require("../utils/password");
 
-
 const adminLogin = async (req, res) => {
     try {
         const { email, password } = req.body;

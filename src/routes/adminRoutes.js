@@ -1,3 +1,4 @@
+
 const express = require("express");
 
 const {
@@ -28,56 +29,46 @@ const {
 
 const {
     authenticate,
-    requireAdmin
+    requireSuperAdmin
 } = require("../middleware/authMiddleware");
+
 const { getPlayerById } = require("../controllers/playerController");
 
 const router = express.Router();
 
+// Only authenticated Super Admins can access these routes.
 router.use(authenticate);
-router.use(requireAdmin);
+router.use(requireSuperAdmin);
 
+// Admin profile
 router.get("/me", getAdminProfile);
+router.patch("/me/update", updateProfile);
+router.patch("/me/password", updatePassword);
 
+// Dashboard
 router.get("/dashboard", getAdminDashboard);
 
+// Match management
 router.post("/matches", createMatch);
-
 router.get("/matches", getAllMatches);
-
 router.get("/matches/:matchId", getMatchDetails);
-
 router.patch("/matches/:matchId", updateMatch);
+router.patch("/matches/:matchId/cancel", cancelMatch);
 
-router.patch("/matches/:matchId/cancel",cancelMatch);
-
-router.patch("/me/update",updateProfile);
-
-router.patch("/me/password",updatePassword);
-
+// Player management
 router.get("/players/all", getAllPlayers);
-
 router.get("/players/search", getPlayerByName);
-
 router.get("/players/pending", getPendingPlayers);
-
-router.patch("/players/:playerId/approve",approvePlayer);
-
-router.patch("/players/:playerId/pending",setPlayerPending);
-
+router.patch("/players/:playerId/approve", approvePlayer);
+router.patch("/players/:playerId/pending", setPlayerPending);
 router.get("/player/:id", getPlayerById);
-
-router.patch("/players/:playerId/reject",rejectPlayer);
-
+router.patch("/players/:playerId/reject", rejectPlayer);
 router.get("/players/rejected", getRejectedPlayers);
+router.patch("/players/:playerId/approve-rejected", approveRejectedPlayer);
 
-router.patch("/players/:playerId/approve-rejected",approveRejectedPlayer);
-
+// Referee management
 router.get("/referees/search", getRefereeByName);
-
 router.get("/referees", getAllReferees);
-
 router.post("/referee/add", createReferee);
-
 
 module.exports = router;

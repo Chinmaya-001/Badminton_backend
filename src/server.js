@@ -8,6 +8,7 @@ const authRoutes = require("./routes/authRoutes");
 const rankingRoutes = require("./routes/rankingRoutes");
 const doublesMatchRoutes = require("./routes/doublesMatchRoutes");
 const clubRoutes = require("./routes/clubRoutes");
+const clubAdminRoutes = require("./routes/clubAdminRoutes");
 
 
 const express = require("express");
@@ -64,7 +65,7 @@ app.use("/api/referee", refereeRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/rankings", rankingRoutes);
 app.use("/api/clubs", clubRoutes);
-
+app.use("/api/club-admin", clubAdminRoutes);
 
 
 

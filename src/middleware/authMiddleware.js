@@ -1,7 +1,8 @@
 
 const jwt = require("jsonwebtoken");
+const pool = require("../config/database");
 
-const authenticate = (req, res, next) => {
+const authenticate = async (req, res, next) => {
     try {
         const authHeader = req.headers.authorization;
 
@@ -21,19 +22,70 @@ const authenticate = (req, res, next) => {
             });
         }
 
-        const decoded = jwt.verify(
-            parts[1],
-            process.env.JWT_SECRET
-        );
+        let decoded;
+
+        try {
+            decoded = jwt.verify(
+                parts[1],
+                process.env.JWT_SECRET
+            );
+        } catch (error) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid or expired token"
+            });
+        }
 
         req.user = decoded;
+
+        // Load the assigned club for Club Admins.
+        if (decoded.role === "CLUB_ADMIN") {
+
+            const result = await pool.query(
+                `SELECT
+                    ca.club_id,
+                    c.name AS club_name,
+                    c.status AS club_status
+                 FROM public.club_admins ca
+                 JOIN public.clubs c
+                    ON c.id = ca.club_id
+                 JOIN public.admins a
+                    ON a.id = ca.admin_id
+                 WHERE ca.admin_id = $1
+                   AND a.is_active = true
+                   AND a.role = 'CLUB_ADMIN'
+                 LIMIT 1`,
+                [decoded.id]
+            );
+
+            if (result.rows.length === 0) {
+                return res.status(403).json({
+                    success: false,
+                    message: "No active club assignment found"
+                });
+            }
+
+            const club = result.rows[0];
+
+            if (club.club_status !== "ACTIVE") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Your club is currently inactive or suspended"
+                });
+            }
+
+            req.user.clubId = club.club_id;
+            req.user.clubName = club.club_name;
+        }
 
         next();
 
     } catch (error) {
-        return res.status(401).json({
+        console.error("Authentication error:", error);
+
+        return res.status(500).json({
             success: false,
-            message: "Invalid or expired token"
+            message: "Authentication failed"
         });
     }
 };
@@ -51,8 +103,6 @@ const requireRole = (...roles) => {
     };
 };
 
-// Existing platform-wide admin routes remain
-// restricted to Super Admin for now.
 const requireAdmin = requireRole("SUPER_ADMIN");
 
 const requireSuperAdmin = requireRole("SUPER_ADMIN");
