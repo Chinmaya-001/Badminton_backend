@@ -25,7 +25,21 @@ const adminLogin = async (req, res) => {
                 email,
                 password_hash,
                 is_active,
-                role
+                 role,
+                 (
+                    SELECT c.id
+                    FROM club_admins ca
+                    JOIN clubs c ON c.id = ca.club_id
+                    WHERE ca.admin_id = admins.id
+                    LIMIT 1
+                 ) AS club_id,
+                 (
+                    SELECT c.name
+                    FROM club_admins ca
+                    JOIN clubs c ON c.id = ca.club_id
+                    WHERE ca.admin_id = admins.id
+                    LIMIT 1
+                 ) AS club_name
              FROM admins
              WHERE LOWER(email) = LOWER($1)`,
             [email.trim()]
@@ -85,7 +99,13 @@ const adminLogin = async (req, res) => {
                 id: admin.id,
                 name: admin.name,
                 email: admin.email,
-                role: admin.role
+                 role: admin.role,
+                 ...(admin.role === "CLUB_ADMIN"
+                     ? {
+                         clubId: admin.club_id ? Number(admin.club_id) : null,
+                         clubName: admin.club_name || null
+                     }
+                     : {})
             }
         });
 
@@ -117,7 +137,13 @@ const refereeLogin = async (req, res) => {
                 name,
                 email,
                 password_hash,
-                is_active
+                 is_active,
+                 club_id,
+                 (
+                    SELECT name
+                    FROM clubs
+                    WHERE clubs.id = referees.club_id
+                 ) AS club_name
              FROM referees
              WHERE email = $1`,
             [email]
@@ -177,7 +203,9 @@ const refereeLogin = async (req, res) => {
                 id: referee.id,
                 name: referee.name,
                 email: referee.email,
-                role: "REFEREE"
+                 role: "REFEREE",
+                 clubId: referee.club_id ? Number(referee.club_id) : null,
+                 clubName: referee.club_name || null
             }
         });
 
@@ -554,6 +582,12 @@ const playerLogin = async (req, res) => {
                 email,
                 phone,
                 gender,
+                club_id,
+                 (
+                    SELECT name
+                    FROM clubs
+                    WHERE clubs.id = players.club_id
+                 ) AS club_name,
                 photo_url,
                 password_hash,
                 approval_status,
@@ -647,7 +681,9 @@ const playerLogin = async (req, res) => {
                 gender: player.gender || null,
                 photoUrl,
                 role: "PLAYER",
-                approvalStatus: player.approval_status
+                 approvalStatus: player.approval_status,
+                 clubId: player.club_id ? Number(player.club_id) : null,
+                 clubName: player.club_name || null
             }
         });
 
