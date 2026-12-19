@@ -1,5 +1,6 @@
 const pool = require("../config/database");
 
+const { decryptClubCode } = require("../utils/clubCodeEncryption");
 const { getPhotoSignedUrl } = require("../config/supabase");
 
 // Get Club Admin profile
@@ -2774,6 +2775,70 @@ const updateClubRefereeStatus = async (req, res) => {
 };
 
 
+
+const getClubRegistrationCode = async (req, res) => {
+    try {
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const result = await pool.query(
+            `SELECT
+                id,
+                name,
+                club_code_encrypted
+             FROM public.clubs
+             WHERE id = $1`,
+            [clubId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Club not found"
+            });
+        }
+
+        const club = result.rows[0];
+
+        if (!club.club_code_encrypted) {
+            return res.status(404).json({
+                success: false,
+                message: "Club registration code is unavailable"
+            });
+        }
+
+        const encryptedData = JSON.parse(
+            club.club_code_encrypted
+        );
+
+        const registrationCode = decryptClubCode(encryptedData);
+
+        return res.status(200).json({
+            success: true,
+            club: {
+                id: club.id,
+                name: club.name
+            },
+            registrationCode
+        });
+
+    } catch (error) {
+        console.error("Get club registration code error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to retrieve club registration code"
+        });
+    }
+};
+
+
 module.exports = {
     getClubAdminProfile,
     getClubAdminDashboard,
@@ -2807,5 +2872,7 @@ module.exports = {
     createClubReferee,
     getClubRefereeById,
     updateClubReferee,
-    updateClubRefereeStatus
+    updateClubRefereeStatus,
+
+    getClubRegistrationCode
 };

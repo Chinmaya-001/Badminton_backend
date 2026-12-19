@@ -19,7 +19,8 @@ const {
     getRejectedPlayers,
     approveRejectedPlayer,
     createReferee,
-    createClub
+    createClub,
+    encryptExistingClubCode
 } = require("../controllers/adminController");
 
 
@@ -49,8 +50,11 @@ router.patch("/me/password", updatePassword);
 // Dashboard
 router.get("/dashboard", getAdminDashboard);
 
-//Club management
+// Club management
 router.post("/clubs", createClub);
+router.post("/clubs/encrypt-existing-code", encryptExistingClubCode);
+
+
 
 // Match management
 router.post("/matches", createMatch);

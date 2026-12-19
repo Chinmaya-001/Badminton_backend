@@ -9,6 +9,7 @@ const {
 const {
     getClubAdminProfile,
     getClubAdminDashboard,
+    getClubRegistrationCode,
     getAllClubPlayers,
     getClubPlayerById,
     getPendingClubPlayers,
@@ -52,6 +53,8 @@ router.use(requireClubAdmin);
 router.get("/me", getClubAdminProfile);
 router.get("/dashboard", getClubAdminDashboard);
 
+// Club Registration
+router.get("/registration-code", getClubRegistrationCode);
 //Players
 router.get("/players", getAllClubPlayers);
 router.get("/players/pending", getPendingClubPlayers);

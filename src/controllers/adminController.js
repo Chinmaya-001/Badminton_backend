@@ -1,5 +1,7 @@
 const pool = require("../config/database");
 
+const { encryptClubCode } = require("../utils/clubCodeEncryption");
+
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 
@@ -1604,6 +1606,7 @@ const createReferee = async (req, res) => {
 
 
 
+
 const createClub = async (req, res) => {
     try {
         const {
@@ -1613,7 +1616,7 @@ const createClub = async (req, res) => {
             city
         } = req.body;
 
-        if (!name || !name.trim()) {
+        if (typeof name !== "string" || !name.trim()) {
             return res.status(400).json({
                 success: false,
                 message: "Club name is required"
@@ -1630,13 +1633,16 @@ const createClub = async (req, res) => {
         let club = null;
         let clubCode = null;
 
-        // Generate a unique registration code.
         for (let attempt = 0; attempt < 5; attempt++) {
             clubCode = `SHX-${crypto.randomBytes(16).toString("hex").toUpperCase()}`;
 
             const clubCodePrefix = clubCode.substring(0, 10);
 
             const clubCodeHash = await bcrypt.hash(clubCode, 12);
+
+            const encryptedData = encryptClubCode(clubCode);
+
+            const clubCodeEncrypted = JSON.stringify(encryptedData);
 
             try {
                 const result = await pool.query(
@@ -1648,9 +1654,10 @@ const createClub = async (req, res) => {
                         city,
                         club_code_hash,
                         club_code_prefix,
+                        club_code_encrypted,
                         status
                     )
-                    VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE')
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE')
                     RETURNING
                         id,
                         name,
@@ -1661,11 +1668,12 @@ const createClub = async (req, res) => {
                         created_at`,
                     [
                         name.trim(),
-                        description?.trim() || null,
-                        address?.trim() || null,
-                        city?.trim() || null,
+                        typeof description === "string" ? description.trim() || null : null,
+                        typeof address === "string" ? address.trim() || null : null,
+                        typeof city === "string" ? city.trim() || null : null,
                         clubCodeHash,
-                        clubCodePrefix
+                        clubCodePrefix,
+                        clubCodeEncrypted
                     ]
                 );
 
@@ -1714,6 +1722,77 @@ const createClub = async (req, res) => {
 };
 
 
+const encryptExistingClubCode = async (req, res) => {
+    try {
+        const { clubId, registrationCode } = req.body;
+
+        if (!clubId || !registrationCode) {
+            return res.status(400).json({
+                success: false,
+                message: "Club ID and registration code are required"
+            });
+        }
+
+        const result = await pool.query(
+            "SELECT id, name, club_code_hash, club_code_encrypted FROM public.clubs WHERE id = $1",
+            [clubId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Club not found"
+            });
+        }
+
+        const club = result.rows[0];
+        const isValidCode = await bcrypt.compare(registrationCode, club.club_code_hash);
+
+        if (!isValidCode) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid club registration code"
+            });
+        }
+
+        if (club.club_code_encrypted) {
+            return res.status(409).json({
+                success: false,
+                message: "Club registration code is already encrypted"
+            });
+        }
+
+        const encryptedData = encryptClubCode(registrationCode);
+
+        await pool.query(
+            `UPDATE public.clubs
+             SET club_code_encrypted = $1,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $2`,
+            [JSON.stringify(encryptedData), clubId]
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Existing club registration code encrypted successfully",
+            club: {
+                id: club.id,
+                name: club.name
+            }
+        });
+    } catch (error) {
+        console.error("Encrypt existing club code error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to encrypt existing club registration code"
+        });
+    }
+};
+
+
+
+
 module.exports = {
     getAdminProfile,
     getAdminDashboard,
@@ -1734,5 +1813,6 @@ module.exports = {
     getRefereeByName,
     createReferee,
 
-    createClub
+    createClub,
+    encryptExistingClubCode
 };
