@@ -75,20 +75,29 @@ const authenticate = async (req, res, next) => {
         }
 
         if (decoded.role === "PLAYER") {
+            const allowPendingPlayerDetails =
+                req.method === "GET" &&
+                req.baseUrl === "/api/players" &&
+                /^\/\d+$/.test(req.path);
+
             const result = await pool.query(
                 `SELECT
                     p.club_id,
                     c.name AS club_name,
-                    c.status AS club_status
+                    c.status AS club_status,
+                    p.approval_status
                  FROM public.players p
                  LEFT JOIN public.clubs c ON c.id = p.club_id
                  WHERE p.id = $1
-                   AND p.is_active = true
-                   AND p.approval_status = 'APPROVED'`,
+                   AND p.is_active = true`,
                 [decoded.id]
             );
 
-            if (result.rows.length === 0) {
+            if (
+                result.rows.length === 0 ||
+                (result.rows[0].approval_status !== "APPROVED" &&
+                    !allowPendingPlayerDetails)
+            ) {
                 return res.status(403).json({
                     success: false,
                     message: "Player account is inactive or not approved"
