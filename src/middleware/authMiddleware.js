@@ -78,7 +78,14 @@ const authenticate = async (req, res, next) => {
             const allowPendingPlayerDetails =
                 req.method === "GET" &&
                 req.baseUrl === "/api/players" &&
-                /^\/\d+$/.test(req.path);
+                (
+                    /^\/\d+$/.test(req.path) ||
+                    req.path === "/me/rating-history" ||
+                    (
+                        /^\/rating-history\/\d+$/.test(req.path) &&
+                        Number(req.path.split("/").pop()) === Number(decoded.id)
+                    )
+                );
 
             const result = await pool.query(
                 `SELECT
