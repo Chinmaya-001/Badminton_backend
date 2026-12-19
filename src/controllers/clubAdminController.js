@@ -37,9 +37,15 @@ const getClubAdminProfile = async (req, res) => {
             });
         }
 
+        const admin = result.rows[0];
+
         return res.status(200).json({
             success: true,
-            admin: result.rows[0]
+            admin: {
+                ...admin,
+                clubId: Number(admin.club_id),
+                clubName: admin.club_name
+            }
         });
 
     } catch (error) {
@@ -227,6 +233,8 @@ const getAllClubPlayers = async (req, res) => {
                 wins: Number(player.wins),
                 losses: Number(player.losses),
                 approvalStatus: player.approval_status,
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null,
                 isActive: player.is_active,
                 createdAt: player.created_at
             }))
@@ -273,6 +281,8 @@ const getPendingClubPlayers = async (req, res) => {
         const players = await Promise.all(
             result.rows.map(async (player) => ({
                 ...player,
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null,
                 photo_url: await getPhotoSignedUrl(player.photo_url)
             }))
         );
@@ -342,7 +352,9 @@ const approveClubPlayer = async (req, res) => {
                 phone: player.phone,
                 gender: player.gender || null,
                 photoUrl,
-                approvalStatus: player.approval_status
+                approvalStatus: player.approval_status,
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null
             }
         });
 
@@ -405,7 +417,9 @@ const rejectClubPlayer = async (req, res) => {
                 phone: player.phone,
                 gender: player.gender || null,
                 photoUrl,
-                approvalStatus: player.approval_status
+                approvalStatus: player.approval_status,
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null
             }
         });
 
@@ -489,7 +503,9 @@ const approveRejectedClubPlayer = async (req, res) => {
                 phone: player.phone,
                 gender: player.gender || "",
                 photoUrl: await getPhotoSignedUrl(player.photo_url) || "",
-                approvalStatus: player.approval_status
+                approvalStatus: player.approval_status,
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null
             }
         });
 
@@ -549,7 +565,9 @@ const getRejectedClubPlayers = async (req, res) => {
                 wins: Number(player.wins),
                 losses: Number(player.losses),
                 matchesPlayed: Number(player.matches_played),
-                winPercentage: Number(player.win_percentage)
+                winPercentage: Number(player.win_percentage),
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null
             }))
         );
 
@@ -2375,7 +2393,11 @@ const getAllClubReferees = async (req, res) => {
         return res.status(200).json({
             success: true,
             count: result.rows.length,
-            referees: result.rows
+                referees: result.rows.map(referee => ({
+                    ...referee,
+                    clubId: Number(clubId),
+                    clubName: req.user.clubName || null
+                }))
         });
 
     } catch (error) {
@@ -2455,7 +2477,11 @@ const createClubReferee = async (req, res) => {
         return res.status(201).json({
             success: true,
             message: "Referee created successfully",
-            referee: result.rows[0]
+            referee: {
+                ...result.rows[0],
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null
+            }
         });
 
     } catch (error) {

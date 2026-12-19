@@ -328,19 +328,22 @@ const getPlayerById = async (req, res) => {
 
         const result = await pool.query(
             `SELECT 
-                id,
-                name,
-                phone,
-                email,
-                gender,
-                photo_url,
-                rating,
-                wins,
-                losses,
-                approval_status,
-                created_at
-             FROM players
-             WHERE id = $1`,
+                p.id,
+                p.name,
+                p.phone,
+                p.email,
+                p.gender,
+                p.photo_url,
+                p.rating,
+                p.wins,
+                p.losses,
+                p.approval_status,
+                p.created_at,
+                p.club_id,
+                c.name AS club_name
+             FROM players p
+             LEFT JOIN clubs c ON c.id = p.club_id
+             WHERE p.id = $1`,
             [id]
         );
 
@@ -389,6 +392,8 @@ const getPlayerById = async (req, res) => {
                 wins: Number(playerRow.wins),
                 losses: Number(playerRow.losses),
                 approvalStatus: playerRow.approval_status,
+                clubId: playerRow.club_id ? Number(playerRow.club_id) : null,
+                clubName: playerRow.club_name || null,
                 createdAt: playerRow.created_at
             }
         });

@@ -803,13 +803,16 @@ const getAllReferees = async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT
-                id,
-                name,
-                email,
-                phone,
-                is_active,
-                created_at
-             FROM referees
+                r.id,
+                r.name,
+                r.email,
+                r.phone,
+                r.is_active,
+                r.created_at,
+                r.club_id AS "clubId",
+                c.name AS "clubName"
+             FROM referees r
+             LEFT JOIN clubs c ON c.id = r.club_id
              ORDER BY created_at DESC`
         );
 
@@ -844,15 +847,18 @@ const getRefereeByName = async (req, res) => {
 
         const result = await pool.query(
             `SELECT
-                id,
-                name,
-                email,
-                phone,
-                is_active,
-                created_at
-             FROM referees
-             WHERE name ILIKE $1
-             ORDER BY name ASC, created_at DESC`,
+                r.id,
+                r.name,
+                r.email,
+                r.phone,
+                r.is_active,
+                r.created_at,
+                r.club_id AS "clubId",
+                c.name AS "clubName"
+             FROM referees r
+             LEFT JOIN clubs c ON c.id = r.club_id
+             WHERE r.name ILIKE $1
+             ORDER BY r.name ASC, r.created_at DESC`,
             [`%${name}%`]
         );
 
@@ -1361,19 +1367,22 @@ const getAllPlayers = async (req, res) => {
 
         let query = `
             SELECT
-                id,
-                name,
-                email,
-                phone,
-                rating,
-                wins,
-                losses,
-                gender,
-                photo_url,
-                approval_status,
-                is_active,
-                created_at
-            FROM players
+                p.id,
+                p.name,
+                p.email,
+                p.phone,
+                p.rating,
+                p.wins,
+                p.losses,
+                p.gender,
+                p.photo_url,
+                p.approval_status,
+                p.is_active,
+                p.created_at,
+                p.club_id,
+                c.name AS club_name
+            FROM players p
+            LEFT JOIN clubs c ON c.id = p.club_id
         `;
 
         const queryParams = [];
@@ -1399,6 +1408,8 @@ const getAllPlayers = async (req, res) => {
                 wins: Number(p.wins),
                 losses: Number(p.losses),
                 approvalStatus: p.approval_status,
+                clubId: p.club_id ? Number(p.club_id) : null,
+                clubName: p.club_name || null,
                 isActive: p.is_active,
                 createdAt: p.created_at
             }))
@@ -1461,9 +1472,12 @@ const getPlayerByName = async (req, res) => {
                 p.approval_status,
                 p.is_active,
                 p.created_at,
+                p.club_id,
+                c.name AS club_name,
                 rp.rank
             FROM players p
             LEFT JOIN ranked_players rp ON rp.id = p.id
+            LEFT JOIN clubs c ON c.id = p.club_id
             WHERE p.approval_status = 'APPROVED'
               AND p.name ILIKE $1
             ORDER BY p.name ASC, p.created_at DESC`,
@@ -1488,7 +1502,9 @@ const getPlayerByName = async (req, res) => {
                     matchesPlayed,
                     winPercentage: matchesPlayed === 0
                         ? 0
-                        : Number(((wins / matchesPlayed) * 100).toFixed(2))
+                        : Number(((wins / matchesPlayed) * 100).toFixed(2)),
+                    clubId: player.club_id ? Number(player.club_id) : null,
+                    clubName: player.club_name || null
                 };
             })
         );
