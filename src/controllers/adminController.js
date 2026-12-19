@@ -1,5 +1,9 @@
 const pool = require("../config/database");
 
+const crypto = require("crypto");
+const bcrypt = require("bcryptjs");
+
+
 const {
     comparePassword,
     hashPassword
@@ -1582,6 +1586,118 @@ const createReferee = async (req, res) => {
     }
 };
 
+
+
+const createClub = async (req, res) => {
+    try {
+        const {
+            name,
+            description,
+            address,
+            city
+        } = req.body;
+
+        if (!name || !name.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Club name is required"
+            });
+        }
+
+        if (name.trim().length > 150) {
+            return res.status(400).json({
+                success: false,
+                message: "Club name cannot exceed 150 characters"
+            });
+        }
+
+        let club = null;
+        let clubCode = null;
+
+        // Generate a unique registration code.
+        for (let attempt = 0; attempt < 5; attempt++) {
+            clubCode = `SHX-${crypto.randomBytes(16).toString("hex").toUpperCase()}`;
+
+            const clubCodePrefix = clubCode.substring(0, 10);
+
+            const clubCodeHash = await bcrypt.hash(clubCode, 12);
+
+            try {
+                const result = await pool.query(
+                    `INSERT INTO public.clubs
+                    (
+                        name,
+                        description,
+                        address,
+                        city,
+                        club_code_hash,
+                        club_code_prefix,
+                        status
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE')
+                    RETURNING
+                        id,
+                        name,
+                        description,
+                        address,
+                        city,
+                        status,
+                        created_at`,
+                    [
+                        name.trim(),
+                        description?.trim() || null,
+                        address?.trim() || null,
+                        city?.trim() || null,
+                        clubCodeHash,
+                        clubCodePrefix
+                    ]
+                );
+
+                club = result.rows[0];
+                break;
+
+            } catch (error) {
+                if (error.code === "23505" && attempt < 4) {
+                    continue;
+                }
+
+                throw error;
+            }
+        }
+
+        if (!club) {
+            return res.status(500).json({
+                success: false,
+                message: "Unable to generate a unique club registration code"
+            });
+        }
+
+        return res.status(201).json({
+            success: true,
+            message: "Club created successfully",
+            club: {
+                id: club.id,
+                name: club.name,
+                description: club.description,
+                address: club.address,
+                city: club.city,
+                status: club.status,
+                createdAt: club.created_at
+            },
+            registrationCode: clubCode
+        });
+
+    } catch (error) {
+        console.error("Create club error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to create club"
+        });
+    }
+};
+
+
 module.exports = {
     getAdminProfile,
     getAdminDashboard,
@@ -1600,5 +1716,7 @@ module.exports = {
     approveRejectedPlayer,
     getAllReferees,
     getRefereeByName,
-    createReferee
+    createReferee,
+
+    createClub
 };

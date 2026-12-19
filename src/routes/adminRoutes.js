@@ -1,6 +1,5 @@
 
 const express = require("express");
-
 const {
     getAdminProfile,
     getAdminDashboard,
@@ -19,8 +18,10 @@ const {
     rejectPlayer,
     getRejectedPlayers,
     approveRejectedPlayer,
-    createReferee
+    createReferee,
+    createClub
 } = require("../controllers/adminController");
+
 
 const {
     updateProfile,
@@ -47,6 +48,9 @@ router.patch("/me/password", updatePassword);
 
 // Dashboard
 router.get("/dashboard", getAdminDashboard);
+
+//Club management
+router.post("/clubs", createClub);
 
 // Match management
 router.post("/matches", createMatch);
