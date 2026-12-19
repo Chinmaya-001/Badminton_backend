@@ -42,9 +42,7 @@ const getClubAdminProfile = async (req, res) => {
         return res.status(200).json({
             success: true,
             admin: {
-                ...admin,
-                clubId: Number(admin.club_id),
-                clubName: admin.club_name
+                ...admin
             }
         });
 
