@@ -53,14 +53,13 @@ router.get("/dashboard", getClubAdminDashboard);
 
 //Players
 router.get("/players", getAllClubPlayers);
-router.get("/players/:playerId", getClubPlayerById);
 router.get("/players/pending", getPendingClubPlayers);
+router.get("/players/rejected", getRejectedClubPlayers);
+router.get("/players/search", searchClubPlayers);
+router.get("/players/:playerId", getClubPlayerById);
 router.patch("/players/:playerId/approve", approveClubPlayer);
 router.patch("/players/:playerId/reject", rejectClubPlayer);
 router.patch("/players/:playerId/approve-rejected", approveRejectedClubPlayer);
-router.get("/players/rejected", getRejectedClubPlayers);
-router.get("/players/:playerId", getClubPlayerById);
-router.get("/players/search", searchClubPlayers);
 
 //Matches
 router.get("/matches", getAllClubMatches);
