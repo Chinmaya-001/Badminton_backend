@@ -368,6 +368,70 @@ const approveClubPlayer = async (req, res) => {
     }
 };
 
+const setClubPlayerPending = async (req, res) => {
+    try {
+        const { playerId } = req.params;
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        const result = await pool.query(
+            `UPDATE public.players
+             SET approval_status = 'PENDING'
+             WHERE id = $1
+               AND club_id = $2
+               AND approval_status = 'APPROVED'
+             RETURNING
+                id,
+                name,
+                email,
+                phone,
+                gender,
+                photo_url,
+                approval_status`,
+            [playerId, clubId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Approved player not found in your club"
+            });
+        }
+
+        const player = result.rows[0];
+
+        return res.status(200).json({
+            success: true,
+            message: "Player status changed to pending",
+            player: {
+                id: player.id,
+                name: player.name,
+                email: player.email,
+                phone: player.phone,
+                gender: player.gender || null,
+                photoUrl: await getPhotoSignedUrl(player.photo_url),
+                approvalStatus: player.approval_status,
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null
+            }
+        });
+
+    } catch (error) {
+        console.error("Set club player pending error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to change player status to pending"
+        });
+    }
+};
+
 const rejectClubPlayer = async (req, res) => {
     try {
         const { playerId } = req.params;
@@ -2718,6 +2782,7 @@ module.exports = {
 
     getAllClubPlayers,
     getPendingClubPlayers,
+    setClubPlayerPending,
     approveClubPlayer,
     approveRejectedClubPlayer,
     rejectClubPlayer,

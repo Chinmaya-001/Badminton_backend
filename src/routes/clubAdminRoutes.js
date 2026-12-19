@@ -12,6 +12,7 @@ const {
     getAllClubPlayers,
     getClubPlayerById,
     getPendingClubPlayers,
+    setClubPlayerPending,
     approveClubPlayer,
     approveRejectedClubPlayer,
     rejectClubPlayer,
@@ -58,6 +59,7 @@ router.get("/players/rejected", getRejectedClubPlayers);
 router.get("/players/search", searchClubPlayers);
 router.get("/players/:playerId", getClubPlayerById);
 router.patch("/players/:playerId/approve", approveClubPlayer);
+router.patch("/players/:playerId/pending", setClubPlayerPending);
 router.patch("/players/:playerId/reject", rejectClubPlayer);
 router.patch("/players/:playerId/approve-rejected", approveRejectedClubPlayer);
 
