@@ -1,5 +1,6 @@
 const pool = require("../config/database");
 
+const { hashPassword } = require("../utils/password");
 const { decryptClubCode } = require("../utils/clubCodeEncryption");
 const { getPhotoSignedUrl } = require("../config/supabase");
 
@@ -2425,8 +2426,6 @@ const cancelClubDoublesMatch = async (req, res) => {
         });
     }
 };
-
-
 const getAllClubReferees = async (req, res) => {
     try {
         const clubId = req.user.clubId;
@@ -2438,29 +2437,191 @@ const getAllClubReferees = async (req, res) => {
             });
         }
 
+        const { status, available } = req.query;
+
+        const refereeStatus =
+            typeof status === "string"
+                ? status.toUpperCase()
+                : status;
+
+        const params = [clubId];
+
+        let filters = "WHERE r.club_id = $1";
+
+        // Filter by account status
+        if (refereeStatus === "ACTIVE") {
+            filters += " AND r.is_active = TRUE";
+        } else if (refereeStatus === "INACTIVE") {
+            filters += " AND r.is_active = FALSE";
+        } else if (
+            status !== undefined &&
+            refereeStatus !== "ALL"
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid referee status"
+            });
+        }
+
+        // Filter by availability
+        if (available === "true") {
+            filters += `
+                AND r.is_available = TRUE
+                AND r.is_active = TRUE
+            `;
+        } else if (available === "false") {
+            filters += " AND r.is_available = FALSE";
+        } else if (available !== undefined) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid availability filter"
+            });
+        }
+
         const result = await pool.query(
-            `SELECT
-                id,
-                name,
-                email,
-                phone,
-                is_active,
-                created_at
-             FROM referees
-             WHERE club_id = $1
-             AND is_active = TRUE
-             ORDER BY created_at DESC`,
-            [clubId]
+            `WITH all_matches AS (
+                SELECT
+                    referee_id,
+                    status
+                FROM public.matches
+                WHERE club_id = $1
+                AND referee_id IS NOT NULL
+
+                UNION ALL
+
+                SELECT
+                    referee_id,
+                    status
+                FROM public.doubles_matches
+                WHERE club_id = $1
+                AND referee_id IS NOT NULL
+            ),
+
+            referee_stats AS (
+                SELECT
+                    referee_id,
+
+                    COUNT(*) AS total_matches,
+
+                    COUNT(*) FILTER (
+                        WHERE status = 'COMPLETED'
+                    ) AS completed_matches,
+
+                    COUNT(*) FILTER (
+                        WHERE status = 'SCHEDULED'
+                    ) AS upcoming_matches,
+
+                    COUNT(*) FILTER (
+                        WHERE status = 'LIVE'
+                    ) AS live_matches,
+
+                    COUNT(*) FILTER (
+                        WHERE status = 'CANCELLED'
+                    ) AS cancelled_matches
+
+                FROM all_matches
+                GROUP BY referee_id
+            )
+
+            SELECT
+                r.id,
+                r.name,
+                r.email,
+                r.phone,
+                r.gender,
+                r.photo_url,
+                r.is_active,
+                r.is_available,
+                r.club_id,
+                r.created_at,
+                r.updated_at,
+                r.last_login_at,
+
+                COALESCE(
+                    rs.total_matches, 0
+                ) AS total_matches,
+
+                COALESCE(
+                    rs.completed_matches, 0
+                ) AS completed_matches,
+
+                COALESCE(
+                    rs.upcoming_matches, 0
+                ) AS upcoming_matches,
+
+                COALESCE(
+                    rs.live_matches, 0
+                ) AS live_matches,
+
+                COALESCE(
+                    rs.cancelled_matches, 0
+                ) AS cancelled_matches
+
+            FROM public.referees r
+
+            LEFT JOIN referee_stats rs
+                ON rs.referee_id = r.id
+
+            ${filters}
+
+            ORDER BY r.created_at DESC`,
+            params
+        );
+
+        const referees = await Promise.all(
+            result.rows.map(async (referee) => ({
+                id: referee.id,
+                name: referee.name,
+                email: referee.email,
+                phone: referee.phone,
+                gender: referee.gender || null,
+
+                photoUrl: referee.photo_url
+                    ? await getPhotoSignedUrl(referee.photo_url)
+                    : null,
+
+                // Existing fields for Android compatibility
+                is_active: referee.is_active,
+                created_at: referee.created_at,
+
+                // Account information
+                isActive: referee.is_active,
+                isAvailable: referee.is_available,
+
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null,
+
+                // Match statistics
+                totalMatches: Number(
+                    referee.total_matches
+                ),
+
+                completedMatches: Number(
+                    referee.completed_matches
+                ),
+
+                upcomingMatches: Number(
+                    referee.upcoming_matches
+                ),
+
+                liveMatches: Number(
+                    referee.live_matches
+                ),
+
+                cancelledMatches: Number(
+                    referee.cancelled_matches
+                ),
+
+                createdAt: referee.created_at,
+                updatedAt: referee.updated_at,
+                lastLoginAt: referee.last_login_at
+            }))
         );
 
         return res.status(200).json({
             success: true,
-            count: result.rows.length,
-                referees: result.rows.map(referee => ({
-                    ...referee,
-                    clubId: Number(clubId),
-                    clubName: req.user.clubName || null
-                }))
+            count: referees.length,
+            referees
         });
 
     } catch (error) {
@@ -2485,21 +2646,98 @@ const createClubReferee = async (req, res) => {
             });
         }
 
-        const { name, email, phone, password } = req.body;
+        const { name, email, phone, password, gender } = req.body;
 
-        if (!name || !phone || !password) {
+        // Validate required fields
+        if (
+            typeof name !== "string" ||
+            !name.trim() ||
+            typeof phone !== "string" ||
+            !phone.trim() ||
+            typeof password !== "string" ||
+            !password.trim()
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Name, phone and password are required"
             });
         }
 
+        // Validate optional fields
+        if (
+            (email != null && typeof email !== "string") ||
+            (gender != null && typeof gender !== "string")
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid email or gender"
+            });
+        }
+
+        // Normalize input
+        const refereeName = name.trim();
+        const refereePhone = phone.trim();
+        const refereeEmail = email?.trim().toLowerCase() || null;
+        const refereeGender = gender?.trim().toUpperCase() || null;
+
+        // Validate phone number
+        if (!/^[6-9]\d{9}$/.test(refereePhone)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid phone number"
+            });
+        }
+
+        // Validate email
+        if (
+            refereeEmail &&
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(refereeEmail)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid email address"
+            });
+        }
+
+        // Validate password
+        if (
+            password.length < 8 ||
+            Buffer.byteLength(password, "utf8") > 72
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Password must be at least 8 characters and at most 72 bytes"
+            });
+        }
+
+        // Validate gender
+        if (
+            refereeGender &&
+            !["MALE", "FEMALE", "OTHER"].includes(refereeGender)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid gender"
+            });
+        }
+
+        // Check duplicate referee within the club
         const existingReferee = await pool.query(
             `SELECT id
-             FROM referees
+             FROM public.referees
              WHERE club_id = $1
-             AND (phone = $2 OR ($3::varchar IS NOT NULL AND email = $3))`,
-            [clubId, phone, email || null]
+             AND (
+                phone = $2
+                OR (
+                    $3::varchar IS NOT NULL
+                    AND LOWER(email) = $3
+                )
+             )`,
+            [
+                clubId,
+                refereePhone,
+                refereeEmail
+            ]
         );
 
         if (existingReferee.rows.length > 0) {
@@ -2509,39 +2747,58 @@ const createClubReferee = async (req, res) => {
             });
         }
 
+        // Hash password
         const hashedPassword = await hashPassword(password);
 
+        // Create referee
         const result = await pool.query(
-            `INSERT INTO referees (
+            `INSERT INTO public.referees (
                 name,
                 email,
                 phone,
                 password_hash,
-                club_id
+                gender,
+                club_id,
+                is_active,
+                is_available,
+                updated_at
             )
-            VALUES ($1, $2, $3, $4, $5)
+            VALUES (
+                $1, $2, $3, $4, $5, $6,
+                TRUE,
+                TRUE,
+                CURRENT_TIMESTAMP
+            )
             RETURNING
                 id,
                 name,
                 email,
                 phone,
+                gender,
+                photo_url,
                 is_active,
+                is_available,
                 club_id,
-                created_at`,
+                created_at,
+                updated_at,
+                last_login_at`,
             [
-                name.trim(),
-                email?.trim() || null,
-                phone.trim(),
+                refereeName,
+                refereeEmail,
+                refereePhone,
                 hashedPassword,
+                refereeGender,
                 clubId
             ]
         );
+
+        const referee = result.rows[0];
 
         return res.status(201).json({
             success: true,
             message: "Referee created successfully",
             referee: {
-                ...result.rows[0],
+                ...referee,
                 clubId: Number(clubId),
                 clubName: req.user.clubName || null
             }
@@ -2550,13 +2807,20 @@ const createClubReferee = async (req, res) => {
     } catch (error) {
         console.error("Create club referee error:", error);
 
+        // Handle database duplicate constraint
+        if (error.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "A referee with this phone or email already exists in your club"
+            });
+        }
+
         return res.status(500).json({
             success: false,
             message: "Failed to create referee"
         });
     }
 };
-
 
 const getClubRefereeById = async (req, res) => {
     try {

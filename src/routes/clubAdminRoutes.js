@@ -55,6 +55,7 @@ router.get("/dashboard", getClubAdminDashboard);
 
 // Club Registration
 router.get("/registration-code", getClubRegistrationCode);
+
 //Players
 router.get("/players", getAllClubPlayers);
 router.get("/players/pending", getPendingClubPlayers);
