@@ -36,6 +36,10 @@ const {
 
 const { getPlayerById } = require("../controllers/playerController");
 
+const {
+    getLatestClubRequests
+} = require("../controllers/clubRequestAdminController");
+
 const router = express.Router();
 
 // Only authenticated Super Admins can access these routes.
@@ -53,6 +57,7 @@ router.get("/dashboard", getAdminDashboard);
 // Club management
 router.post("/clubs", createClub);
 router.post("/clubs/encrypt-existing-code", encryptExistingClubCode);
+router.get("/club-requests/latest", getLatestClubRequests);
 
 
 
