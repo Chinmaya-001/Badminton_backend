@@ -9,22 +9,22 @@ const rankingRoutes = require("./routes/rankingRoutes");
 const doublesMatchRoutes = require("./routes/doublesMatchRoutes");
 const clubRoutes = require("./routes/clubRoutes");
 const clubAdminRoutes = require("./routes/clubAdminRoutes");
+const webRoutes = require("./routes/webRoutes");
 
 
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
 
-const pool = require("./config/database");
+// Serve the landing page's CSS, JavaScript, and image assets.
+app.use(express.static(path.join(__dirname, "view", "index")));
 
-// Health check endpoint for Render
-app.get("/", (req, res) => {
-    res.json({ status: "ok", message: "Badminton API is running" });
-});
+const pool = require("./config/database");
 
 app.get("/health", (req, res) => {
     res.json({ status: "healthy", timestamp: new Date().toISOString() });
@@ -56,7 +56,7 @@ app.get("/health/db", async (req, res) => {
     }
 });
 
-
+app.use("/", webRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/players", playerRoutes);
 app.use("/api/matches", matchRoutes);

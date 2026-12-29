@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>ShuttleX - Badminton Ranking App</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+    <link rel="stylesheet" href="./style.css">
+</head>
+
+<body>
+
+    <!-- Navigation Bar -->
+    <header>
+        <nav class="container">
+
+            <a href="#home" class="logo">
+                <img src="assets/mark.png" alt="ShuttleX">
+                <span>Shuttle<span class="green">X</span></span>
+            </a>
+
+            <ul class="nav-links" id="navLinks">
+                <li><a href="#home" class="active">Home</a></li>
+                <li><a href="#rankings">Rankings</a></li>
+                <li><a href="#features">Features</a></li>
+                <li><a href="#faq">FAQ</a></li>
+            </ul>
+
+            <div class="nav-actions">
+
+                <a href="https://play.google.com/store/apps/details?id=com.mobidev.shuttlex"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="download-btn">
+
+                    <i class="fa-solid fa-download"></i>
+                    Download App
+
+                </a>
+
+                <button class="menu-btn" id="menuBtn"
+                        aria-label="Toggle navigation"
+                        aria-expanded="false">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+
+            </div>
+
+        </nav>
+    </header>
+
+    <!-- Hero Section -->
+    <section class="hero" id="home">
+
+        <div class="container">
+
+            <div class="hero-content">
+
+                <div class="section-label">
+                    <span>///</span>
+                    BADMINTON RANKING APP
+                </div>
+
+                <h1>
+                    PLAY HARD.<br>
+                    <span class="green">RANK HIGHER.</span>
+                </h1>
+
+                <p>
+                    Track your matches, follow live scores, and climb
+                    the badminton rankings with ShuttleX.
+                </p>
+
+                <div class="hero-buttons">
+
+                    <a href="https://play.google.com/store/apps/details?id=com.mobidev.shuttlex"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       class="play-store">
+
+                        <img src="assets/play.svg" alt="">
+
+                        <div>
+                            <small>GET IT ON</small>
+                            <strong>Google Play</strong>
+                        </div>
+
+                    </a>
+
+                    <a href="#rankings" class="ranking-btn">
+
+                        <i class="fa-solid fa-ranking-star"></i>
+                        View Rankings
+
+                    </a>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </section>
+
+    <!-- Highlights -->
+    <section class="highlights">
+
+        <div class="container highlight-grid">
+
+            <a href="#rankings" class="highlight-item">
+
+                <i class="fa-solid fa-trophy"></i>
+
+                <div>
+                    <h3>Player Rankings</h3>
+                    <p>Global & club standings</p>
+                </div>
+
+            </a>
+
+            <a href="#features" class="highlight-item"
+               data-feature="live">
+
+                <i class="fa-solid fa-tower-broadcast"></i>
+
+                <div>
+                    <h3>Live Scores</h3>
+                    <p>Point-by-point updates</p>
+                </div>
+
+            </a>
+
+            <a href="#features" class="highlight-item"
+               data-feature="history">
+
+                <i class="fa-solid fa-clock-rotate-left"></i>
+
+                <div>
+                    <h3>Match History</h3>
+                    <p>Singles & doubles results</p>
+                </div>
+
+            </a>
+
+            <a href="#features" class="highlight-item"
+               data-feature="rating">
+
+                <i class="fa-solid fa-arrow-trend-up"></i>
+
+                <div>
+                    <h3>Rating Insights</h3>
+                    <p>Track your progress</p>
+                </div>
+
+            </a>
+
+        </div>
+
+    </section>
+
+    <!-- Player Rankings -->
+    <section class="rankings section-padding" id="rankings">
+
+        <div class="container">
+
+            <div class="section-label">
+                <span>///</span> LEADERBOARD
+            </div>
+
+            <div class="ranking-header">
+
+                <h2>
+                    PLAYER <span class="green">RANKINGS</span>
+                </h2>
+
+                <div class="filters">
+
+                    <div class="search-box">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+
+                        <input type="search"
+                               id="searchPlayer"
+                               placeholder="Search players"
+                               aria-label="Search players">
+                    </div>
+
+                    <select id="clubFilter" aria-label="Filter by club">
+                        <option value="">Global</option>
+                    </select>
+
+                </div>
+
+            </div>
+
+            <div class="leaderboard">
+
+                <div class="table-title">
+                    <h3 id="rankingTitle">Global Leaderboard</h3>
+                    <span id="rankingStatus">Sample rankings</span>
+                </div>
+
+                <div class="table-wrapper">
+
+                    <table>
+
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Player</th>
+                                <th class="desktop-only">Wins</th>
+                                <th class="desktop-only">Losses</th>
+                                <th class="desktop-only">Win Rate</th>
+                                <th>Rating</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="rankingTable"></tbody>
+
+                    </table>
+
+                </div>
+
+                <div class="pagination">
+
+                    <span id="pageInfo"></span>
+
+                    <div>
+                        <button id="previousBtn">Previous</button>
+                        <button id="nextBtn">Next</button>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </section>
+
+    <!-- Application Features -->
+    <section class="features section-padding" id="features">
+
+        <div class="container feature-grid">
+
+            <div class="feature-content">
+
+                <div class="section-label">
+                    <span>///</span> INSIDE THE PLAYER APP
+                </div>
+
+                <h2>
+                    YOUR GAME,
+                    <span class="green">IN FOCUS.</span>
+                </h2>
+
+                <div class="feature-list">
+
+                    <button class="feature-item selected"
+                            data-feature="rating">
+
+                        <i class="fa-solid fa-chart-line"></i>
+
+                        <div>
+                            <h3>Rating Progress</h3>
+                            <p>
+                                See how every match affects your rating
+                                and track your performance over time.
+                            </p>
+                        </div>
+
+                    </button>
+
+                    <button class="feature-item" data-feature="live">
+
+                        <i class="fa-solid fa-tower-broadcast"></i>
+
+                        <div>
+                            <h3>Live Scores & Fixtures</h3>
+                            <p>
+                                Follow live match scores, upcoming
+                                matches, court details and schedules.
+                            </p>
+                        </div>
+
+                    </button>
+
+                    <button class="feature-item" data-feature="history">
+
+                        <i class="fa-solid fa-clock-rotate-left"></i>
+
+                        <div>
+                            <h3>Match History</h3>
+                            <p>
+                                Review previous singles and doubles
+                                matches, results and rating changes.
+                            </p>
+                        </div>
+
+                    </button>
+
+                </div>
+
+            </div>
+
+            <!-- Mobile Application Preview -->
+            <div class="phone-container">
+
+                <div class="phone">
+
+                    <div class="phone-status">
+
+                        <span>9:41</span>
+
+                        <div class="camera"></div>
+
+                        <div>
+                            <i class="fa-solid fa-signal"></i>
+                            <i class="fa-solid fa-battery-full"></i>
+                        </div>
+
+                    </div>
+
+                    <div class="phone-header">
+
+                        <div class="logo phone-logo">
+                            <img src="assets/mark.png" alt="">
+                            <span>Shuttle<span class="green">X</span></span>
+                        </div>
+
+                        <div class="avatar">AM</div>
+
+                    </div>
+
+                    <div id="phoneContent"></div>
+
+                    <div class="phone-bottom"></div>
+
+                </div>
+
+                <p class="preview-label">App preview with sample data</p>
+
+            </div>
+
+        </div>
+
+    </section>
+
+    <!-- FAQ -->
+    <section class="faq section-padding" id="faq">
+
+        <div class="container faq-grid">
+
+            <div>
+
+                <div class="section-label">
+                    <span>///</span> FAQ
+                </div>
+
+                <h2>
+                    COMMON<br>
+                    <span class="green">QUESTIONS</span>
+                </h2>
+
+            </div>
+
+            <div class="faq-list">
+
+                <details>
+                    <summary>How do I get started with ShuttleX?</summary>
+                    <p>
+                        Download the application from Google Play,
+                        register using your club code and wait for
+                        approval from your club administrator.
+                    </p>
+                </details>
+
+                <details>
+                    <summary>Where can I find my club code?</summary>
+                    <p>
+                        Contact your club administrator to receive
+                        your club registration code.
+                    </p>
+                </details>
+
+                <details>
+                    <summary>How are rankings calculated?</summary>
+                    <p>
+                        Players are ranked according to their rating.
+                        Players with higher ratings appear at the top
+                        of the leaderboard. Wins and losses are used
+                        to resolve rating ties.
+                    </p>
+                </details>
+
+                <details>
+                    <summary>Does ShuttleX support doubles?</summary>
+                    <p>
+                        Yes. ShuttleX supports both singles and
+                        doubles matches, live scoring and match history.
+                    </p>
+                </details>
+
+                <details>
+                    <summary>Can I join multiple clubs?</summary>
+                    <p>
+                        Currently, a player can belong to only one
+                        club at a time.
+                    </p>
+                </details>
+
+                <details>
+                    <summary>How can I contact support?</summary>
+                    <p>
+                        Email us at
+                        <a href="mailto:contact.shuttlex@gmail.com"
+                           class="green">
+                            contact.shuttlex@gmail.com
+                        </a>
+                    </p>
+                </details>
+
+            </div>
+
+        </div>
+
+    </section>
+
+    <!-- Download Section -->
+    <section class="download-section">
+
+        <div class="container download-content">
+
+            <h2>
+                GET <span class="green">SHUTTLEX</span>
+                FOR ANDROID
+            </h2>
+
+            <a href="https://play.google.com/store/apps/details?id=com.mobidev.shuttlex"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="play-store">
+
+                <img src="assets/play.svg" alt="">
+
+                <div>
+                    <small>GET IT ON</small>
+                    <strong>Google Play</strong>
+                </div>
+
+            </a>
+
+        </div>
+
+    </section>
+
+    <!-- Footer -->
+    <footer>
+
+        <div class="container footer-content">
+
+            <a href="#home" class="logo">
+                <img src="assets/mark.png" alt="">
+                <span>Shuttle<span class="green">X</span></span>
+            </a>
+
+            <a href="mailto:contact.shuttlex@gmail.com">
+                contact.shuttlex@gmail.com
+            </a>
+
+            <p>© 2026 ShuttleX. All rights reserved.</p>
+
+        </div>
+
+    </footer>
+
+    <script src="app.js"></script>
+
+</body>
+</html>
