@@ -18,6 +18,10 @@ const {
     updatePassword
 } = require("../controllers/accountController");
 
+const {
+    handlePhotoUpload
+} = require("../middleware/uploadMiddleware");
+
 const router = express.Router();
 
 router.use(authenticate);
@@ -27,7 +31,7 @@ router.use(requireReferee);
 
 router.get("/me/profile",getRefereeProfile);
 
-router.patch("/me/profile",updateProfile);
+router.patch("/me/profile", handlePhotoUpload, updateProfile);
 
 router.patch("/me/password",updatePassword);
 
