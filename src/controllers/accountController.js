@@ -48,7 +48,17 @@ const {
     deleteRefereePhoto,
     getPhotoSignedUrl
 } = require("../config/supabase");
+
+
+
 const updateProfile = async (req, res) => {
+
+
+    console.log("Content-Type:", req.headers["content-type"]);
+console.log("Received fields:", Object.keys(req.body || {}));
+console.log("Photo received:", Boolean(req.file));
+console.log("User role:", req.user.role);
+
 
     let newPhotoPath = null;
     let oldPhotoPath = null;

@@ -2016,26 +2016,48 @@ const createClubDoublesMatch = async (req, res) => {
         }
 
        // Validate referee belongs to this club
+// Validate referee belongs to this club and is available
 let refereeName = null;
 
 if (refereeId) {
     const refereeResult = await pool.query(
-        `SELECT id, name
-         FROM referees
+        `SELECT
+            id,
+            name,
+            is_active,
+            is_available
+         FROM public.referees
          WHERE id = $1
-         AND club_id = $2
-         AND is_active = TRUE`,
+         AND club_id = $2`,
         [refereeId, clubId]
     );
 
     if (refereeResult.rows.length === 0) {
         return res.status(404).json({
             success: false,
-            message: "Referee not found or inactive in your club"
+            message: "Referee not found in your club"
         });
     }
 
-    refereeName = refereeResult.rows[0].name;
+    const referee = refereeResult.rows[0];
+
+    // Check referee account status
+    if (!referee.is_active) {
+        return res.status(409).json({
+            success: false,
+            message: "Referee account is inactive"
+        });
+    }
+
+    // Check referee availability
+    if (!referee.is_available) {
+        return res.status(409).json({
+            success: false,
+            message: "Referee is currently unavailable for matches"
+        });
+    }
+
+    refereeName = referee.name;
 }
 
         // Create doubles match with club_id
@@ -2116,13 +2138,16 @@ if (refereeId) {
 };
 
 
-
 const updateClubMatch = async (req, res) => {
     try {
         const { matchId } = req.params;
         const clubId = req.user.clubId;
 
-        const { refereeId, court, scheduledAt } = req.body;
+        const {
+            refereeId,
+            court,
+            scheduledAt
+        } = req.body || {};
 
         if (!clubId) {
             return res.status(403).json({
@@ -2131,36 +2156,123 @@ const updateClubMatch = async (req, res) => {
             });
         }
 
+        // --------------------------------------------
+        // Get existing match
+        // --------------------------------------------
+
+        const matchResult = await pool.query(
+            `SELECT
+                id,
+                referee_id,
+                status
+             FROM public.matches
+             WHERE id = $1
+             AND club_id = $2`,
+            [matchId, clubId]
+        );
+
+        if (matchResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Match not found in your club"
+            });
+        }
+
+        const existingMatch = matchResult.rows[0];
+
+        // Only scheduled matches can be updated
+        if (existingMatch.status !== "SCHEDULED") {
+            return res.status(400).json({
+                success: false,
+                message: "Only scheduled matches can be updated"
+            });
+        }
+
         const fieldsToUpdate = {};
 
-        if (refereeId !== undefined) {
-            if (refereeId !== null) {
-               const refereeResult = await pool.query(
-                    `SELECT id
-                    FROM referees
-                    WHERE id = $1
-                    AND club_id = $2
-                    AND is_active = TRUE`,
-                    [refereeId, clubId]
-                );
+        // --------------------------------------------
+        // Validate referee assignment
+        // --------------------------------------------
 
-                if (refereeResult.rows.length === 0) {
-                    return res.status(404).json({
+        if (refereeId !== undefined) {
+
+            if (refereeId !== null) {
+
+                if (
+                    !/^[1-9]\d{0,18}$/.test(String(refereeId)) ||
+                    BigInt(String(refereeId)) > 9223372036854775807n
+                ) {
+                    return res.status(400).json({
                         success: false,
-                        message: "Referee not found or inactive in your club"                    });
+                        message: "Invalid referee ID"
+                    });
+                }
+
+                const isNewReferee =
+                    String(refereeId) !==
+                    String(existingMatch.referee_id);
+
+                // Validate only when assigning a new referee
+                if (isNewReferee) {
+
+                    const refereeResult = await pool.query(
+                        `SELECT
+                            id,
+                            is_active,
+                            is_available
+                         FROM public.referees
+                         WHERE id = $1
+                         AND club_id = $2`,
+                        [refereeId, clubId]
+                    );
+
+                    if (refereeResult.rows.length === 0) {
+                        return res.status(404).json({
+                            success: false,
+                            message: "Referee not found in your club"
+                        });
+                    }
+
+                    const referee = refereeResult.rows[0];
+
+                    if (!referee.is_active) {
+                        return res.status(409).json({
+                            success: false,
+                            message: "Referee account is inactive"
+                        });
+                    }
+
+                    if (!referee.is_available) {
+                        return res.status(409).json({
+                            success: false,
+                            message: "Referee is currently unavailable for matches"
+                        });
+                    }
                 }
             }
 
             fieldsToUpdate.referee_id = refereeId;
         }
 
+        // --------------------------------------------
+        // Update court
+        // --------------------------------------------
+
         if (court !== undefined) {
             fieldsToUpdate.court = court;
         }
 
+        // --------------------------------------------
+        // Update scheduled date and time
+        // --------------------------------------------
+
         if (scheduledAt !== undefined) {
             fieldsToUpdate.scheduled_at = scheduledAt;
         }
+
+        // --------------------------------------------
+        // Check update fields
+        // --------------------------------------------
 
         if (Object.keys(fieldsToUpdate).length === 0) {
             return res.status(400).json({
@@ -2169,25 +2281,48 @@ const updateClubMatch = async (req, res) => {
             });
         }
 
+        // --------------------------------------------
+        // Build dynamic UPDATE query
+        // --------------------------------------------
+
         const queryParams = [];
         let paramIndex = 1;
 
-        const setClauses = Object.keys(fieldsToUpdate).map(key => {
-            queryParams.push(fieldsToUpdate[key]);
-            return `${key} = $${paramIndex++}`;
-        });
+        const setClauses = Object.keys(fieldsToUpdate)
+            .map(key => {
+                queryParams.push(fieldsToUpdate[key]);
+                return `${key} = $${paramIndex++}`;
+            });
 
         queryParams.push(matchId);
         const matchIdParam = paramIndex++;
 
         queryParams.push(clubId);
+        const clubIdParam = paramIndex++;
+
+        // Prevent overwriting a concurrent referee change
+        let refereeCondition = "";
+
+        if (refereeId !== undefined) {
+            queryParams.push(existingMatch.referee_id);
+
+            refereeCondition = `
+                AND referee_id IS NOT DISTINCT FROM
+                    $${paramIndex++}::bigint
+            `;
+        }
+
+        // --------------------------------------------
+        // Update match
+        // --------------------------------------------
 
         const result = await pool.query(
-            `UPDATE matches
+            `UPDATE public.matches
              SET ${setClauses.join(", ")}
              WHERE id = $${matchIdParam}
-             AND club_id = $${paramIndex}
+             AND club_id = $${clubIdParam}
              AND status = 'SCHEDULED'
+             ${refereeCondition}
              RETURNING
                 id,
                 player1_id,
@@ -2201,9 +2336,9 @@ const updateClubMatch = async (req, res) => {
         );
 
         if (result.rows.length === 0) {
-            return res.status(400).json({
+            return res.status(409).json({
                 success: false,
-                message: "Match cannot be updated or does not belong to your club"
+                message: "Match has changed or cannot be updated"
             });
         }
 
@@ -2214,6 +2349,7 @@ const updateClubMatch = async (req, res) => {
         });
 
     } catch (error) {
+
         console.error("Update club match error:", error);
 
         return res.status(500).json({
@@ -2282,13 +2418,16 @@ const cancelClubMatch = async (req, res) => {
 };
 
 
-
 const updateClubDoublesMatch = async (req, res) => {
     try {
         const { matchId } = req.params;
         const clubId = req.user.clubId;
 
-        const { refereeId, court, scheduledAt } = req.body;
+        const {
+            refereeId,
+            court,
+            scheduledAt
+        } = req.body || {};
 
         if (!clubId) {
             return res.status(403).json({
@@ -2297,36 +2436,125 @@ const updateClubDoublesMatch = async (req, res) => {
             });
         }
 
+        // --------------------------------------------
+        // Get existing doubles match
+        // --------------------------------------------
+
+        const matchResult = await pool.query(
+            `SELECT
+                id,
+                referee_id,
+                status
+             FROM public.doubles_matches
+             WHERE id = $1
+             AND club_id = $2`,
+            [matchId, clubId]
+        );
+
+        if (matchResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Doubles match not found in your club"
+            });
+        }
+
+        const existingMatch = matchResult.rows[0];
+
+        // Only scheduled matches can be updated
+        if (existingMatch.status !== "SCHEDULED") {
+            return res.status(400).json({
+                success: false,
+                message: "Only scheduled matches can be updated"
+            });
+        }
+
         const fieldsToUpdate = {};
 
-        if (refereeId !== undefined) {
-            if (refereeId !== null) {
-                const refereeResult = await pool.query(
-                    `SELECT id
-                    FROM referees
-                    WHERE id = $1
-                    AND club_id = $2
-                    AND is_active = TRUE`,
-                    [refereeId, clubId]
-                );
+        // --------------------------------------------
+        // Validate referee assignment
+        // --------------------------------------------
 
-                if (refereeResult.rows.length === 0) {
-                    return res.status(404).json({
+        if (refereeId !== undefined) {
+
+            if (refereeId !== null) {
+
+                if (
+                    !/^[1-9]\d{0,18}$/.test(String(refereeId)) ||
+                    BigInt(String(refereeId)) > 9223372036854775807n
+                ) {
+                    return res.status(400).json({
                         success: false,
-                        message: "Referee not found or inactive in your club"
+                        message: "Invalid referee ID"
                     });
+                }
+
+                const isNewReferee =
+                    String(refereeId) !==
+                    String(existingMatch.referee_id);
+
+                // Validate only when assigning a new referee
+                if (isNewReferee) {
+
+                    const refereeResult = await pool.query(
+                        `SELECT
+                            id,
+                            is_active,
+                            is_available
+                         FROM public.referees
+                         WHERE id = $1
+                         AND club_id = $2`,
+                        [refereeId, clubId]
+                    );
+
+                    if (refereeResult.rows.length === 0) {
+                        return res.status(404).json({
+                            success: false,
+                            message: "Referee not found in your club"
+                        });
+                    }
+
+                    const referee = refereeResult.rows[0];
+
+                    // Check account status
+                    if (!referee.is_active) {
+                        return res.status(409).json({
+                            success: false,
+                            message: "Referee account is inactive"
+                        });
+                    }
+
+                    // Check availability
+                    if (!referee.is_available) {
+                        return res.status(409).json({
+                            success: false,
+                            message: "Referee is currently unavailable for matches"
+                        });
+                    }
                 }
             }
 
             fieldsToUpdate.referee_id = refereeId;
         }
+
+        // --------------------------------------------
+        // Update court
+        // --------------------------------------------
+
         if (court !== undefined) {
             fieldsToUpdate.court = court;
         }
 
+        // --------------------------------------------
+        // Update scheduled date and time
+        // --------------------------------------------
+
         if (scheduledAt !== undefined) {
             fieldsToUpdate.scheduled_at = scheduledAt;
         }
+
+        // --------------------------------------------
+        // Check update fields
+        // --------------------------------------------
 
         if (Object.keys(fieldsToUpdate).length === 0) {
             return res.status(400).json({
@@ -2335,25 +2563,49 @@ const updateClubDoublesMatch = async (req, res) => {
             });
         }
 
+        // --------------------------------------------
+        // Build dynamic UPDATE query
+        // --------------------------------------------
+
         const queryParams = [];
         let paramIndex = 1;
 
-        const setClauses = Object.keys(fieldsToUpdate).map(key => {
-            queryParams.push(fieldsToUpdate[key]);
-            return `${key} = $${paramIndex++}`;
-        });
+        const setClauses = Object.keys(fieldsToUpdate)
+            .map(key => {
+                queryParams.push(fieldsToUpdate[key]);
+                return `${key} = $${paramIndex++}`;
+            });
 
         queryParams.push(matchId);
         const matchIdParam = paramIndex++;
 
         queryParams.push(clubId);
+        const clubIdParam = paramIndex++;
+
+        // Prevent overwriting concurrent referee changes
+        let refereeCondition = "";
+
+        if (refereeId !== undefined) {
+
+            queryParams.push(existingMatch.referee_id);
+
+            refereeCondition = `
+                AND referee_id IS NOT DISTINCT FROM
+                    $${paramIndex++}::bigint
+            `;
+        }
+
+        // --------------------------------------------
+        // Update doubles match
+        // --------------------------------------------
 
         const result = await pool.query(
-            `UPDATE doubles_matches
+            `UPDATE public.doubles_matches
              SET ${setClauses.join(", ")}
              WHERE id = $${matchIdParam}
-             AND club_id = $${paramIndex}
+             AND club_id = $${clubIdParam}
              AND status = 'SCHEDULED'
+             ${refereeCondition}
              RETURNING
                 id,
                 team1_player1_id,
@@ -2369,9 +2621,9 @@ const updateClubDoublesMatch = async (req, res) => {
         );
 
         if (result.rows.length === 0) {
-            return res.status(400).json({
+            return res.status(409).json({
                 success: false,
-                message: "Doubles match cannot be updated or does not belong to your club"
+                message: "Doubles match has changed or cannot be updated"
             });
         }
 
@@ -2382,7 +2634,11 @@ const updateClubDoublesMatch = async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Update club doubles match error:", error);
+
+        console.error(
+            "Update club doubles match error:",
+            error
+        );
 
         return res.status(500).json({
             success: false,

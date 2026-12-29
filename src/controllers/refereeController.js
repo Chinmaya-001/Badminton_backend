@@ -658,14 +658,35 @@ const updateScore = async (req, res) => {
         client.release();
     }
 };
-
 const getMyMatches = async (req, res) => {
     try {
-        const allowedStatuses = ["SCHEDULED", "LIVE", "COMPLETED", "CANCELLED"];
+        const refereeId = req.user.id;
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        // --------------------------------------------
+        // Validate status filter
+        // --------------------------------------------
+
+        const allowedStatuses = [
+            "SCHEDULED",
+            "LIVE",
+            "COMPLETED",
+            "CANCELLED"
+        ];
+
         const requestedStatus = req.query.status;
+
         let status;
 
         if (requestedStatus !== undefined) {
+
             if (typeof requestedStatus !== "string") {
                 return res.status(400).json({
                     success: false,
@@ -674,6 +695,7 @@ const getMyMatches = async (req, res) => {
             }
 
             status = requestedStatus.trim().toUpperCase();
+
             if (!allowedStatuses.includes(status)) {
                 return res.status(400).json({
                     success: false,
@@ -682,9 +704,12 @@ const getMyMatches = async (req, res) => {
             }
         }
 
+        // Cancel expired matches
         await cancelExpiredMatches();
 
-        const refereeId = req.user.id;
+        // --------------------------------------------
+        // Get assigned singles matches
+        // --------------------------------------------
 
         const result = await pool.query(
             `WITH ranked_players AS (
@@ -698,36 +723,44 @@ const getMyMatches = async (req, res) => {
                             created_at ASC,
                             id ASC
                     ) AS rank
-                FROM players
+                FROM public.players
                 WHERE approval_status = 'APPROVED'
+                AND club_id = $2
              )
+
              SELECT
                 m.id,
+                m.club_id,
                 m.status,
                 m.court,
                 m.scheduled_at,
                 m.started_at,
                 m.completed_at,
+                m.number_of_sets,
                 m.current_set,
                 m.current_player1_score,
                 m.current_player2_score,
+                m.winner_id,
+                m.cancellation_reason,
 
                 p1.id AS player1_id,
                 p1.name AS player1_name,
                 p1.rating AS player1_rating,
+                p1.photo_url AS player1_photo_url,
                 rp1.rank AS player1_rank,
 
                 p2.id AS player2_id,
                 p2.name AS player2_name,
                 p2.rating AS player2_rating,
+                p2.photo_url AS player2_photo_url,
                 rp2.rank AS player2_rank
 
-             FROM matches m
+             FROM public.matches m
 
-             JOIN players p1
+             JOIN public.players p1
                 ON m.player1_id = p1.id
 
-             JOIN players p2
+             JOIN public.players p2
                 ON m.player2_id = p2.id
 
              LEFT JOIN ranked_players rp1
@@ -737,7 +770,9 @@ const getMyMatches = async (req, res) => {
                 ON p2.id = rp2.id
 
              WHERE m.referee_id = $1
-             ${status ? "AND m.status = $2" : ""}
+             AND m.club_id = $2
+
+             ${status ? "AND m.status = $3" : ""}
 
              ORDER BY
                 CASE
@@ -745,35 +780,90 @@ const getMyMatches = async (req, res) => {
                     WHEN m.status = 'SCHEDULED' THEN 2
                     ELSE 3
                 END,
-                m.scheduled_at ASC`,
-            status ? [refereeId, status] : [refereeId]
+
+                CASE
+                    WHEN m.status = 'SCHEDULED'
+                    THEN m.scheduled_at
+                END ASC,
+
+                CASE
+                    WHEN m.status <> 'SCHEDULED'
+                    THEN m.scheduled_at
+                END DESC`,
+
+            status
+                ? [refereeId, clubId, status]
+                : [refereeId, clubId]
         );
 
-        const matches = result.rows.map(match => ({
-            id: match.id,
-            status: match.status,
-            court: match.court,
-            scheduled_at: match.scheduled_at,
-            started_at: match.started_at,
-            completed_at: match.completed_at,
-            currentSet: Number(match.current_set),
-            player1: {
-                id: match.player1_id,
-                name: match.player1_name,
-                rating: match.player1_rating,
-                rank: match.player1_rank === null ? null : Number(match.player1_rank),
-                score: Number(match.current_player1_score)
-            },
-            player2: {
-                id: match.player2_id,
-                name: match.player2_name,
-                rating: match.player2_rating,
-                rank: match.player2_rank === null ? null : Number(match.player2_rank),
-                score: Number(match.current_player2_score)
-            }
-        }));
+        // --------------------------------------------
+        // Format match response
+        // --------------------------------------------
 
-        res.status(200).json({
+        const matches = await Promise.all(
+            result.rows.map(async match => {
+
+                const [player1Photo, player2Photo] =
+                    await Promise.all([
+                        match.player1_photo_url
+                            ? getPhotoSignedUrl(match.player1_photo_url)
+                            : null,
+
+                        match.player2_photo_url
+                            ? getPhotoSignedUrl(match.player2_photo_url)
+                            : null
+                    ]);
+
+                return {
+                    id: match.id,
+                    clubId: Number(match.club_id),
+                    matchType: "SINGLES",
+
+                    status: match.status,
+                    court: match.court,
+
+                    scheduled_at: match.scheduled_at,
+                    started_at: match.started_at,
+                    completed_at: match.completed_at,
+
+                    numberOfSets: Number(match.number_of_sets),
+                    currentSet: Number(match.current_set),
+
+                    winnerId: match.winner_id,
+                    cancellationReason: match.cancellation_reason,
+
+                    player1: {
+                        id: match.player1_id,
+                        name: match.player1_name,
+                        rating: match.player1_rating,
+
+                        rank: match.player1_rank === null
+                            ? null
+                            : Number(match.player1_rank),
+
+                        photoUrl: player1Photo,
+
+                        score: Number(match.current_player1_score)
+                    },
+
+                    player2: {
+                        id: match.player2_id,
+                        name: match.player2_name,
+                        rating: match.player2_rating,
+
+                        rank: match.player2_rank === null
+                            ? null
+                            : Number(match.player2_rank),
+
+                        photoUrl: player2Photo,
+
+                        score: Number(match.current_player2_score)
+                    }
+                };
+            })
+        );
+
+        return res.status(200).json({
             success: true,
             count: matches.length,
             matches
@@ -786,7 +876,7 @@ const getMyMatches = async (req, res) => {
             error
         );
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to get referee matches"
         });
