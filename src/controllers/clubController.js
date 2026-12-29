@@ -3,6 +3,47 @@ const pool = require("../config/database");
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 
+const getAllClubs = async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT
+                id,
+                name,
+                description,
+                address,
+                city,
+                status,
+                created_at,
+                updated_at
+             FROM public.clubs
+             WHERE status <> 'PENDING'
+             ORDER BY name ASC, id ASC`
+        );
+
+        return res.status(200).json({
+            success: true,
+            count: result.rows.length,
+            clubs: result.rows.map(club => ({
+                id: club.id,
+                name: club.name,
+                description: club.description,
+                address: club.address,
+                city: club.city,
+                status: club.status,
+                createdAt: club.created_at,
+                updatedAt: club.updated_at
+            }))
+        });
+    } catch (error) {
+        console.error("Get all clubs error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get clubs"
+        });
+    }
+};
+
 const generateClubCode = async (req, res) => {
     try {
         const { clubId } = req.params;
@@ -107,5 +148,6 @@ const generateClubCode = async (req, res) => {
 };
 
 module.exports = {
+    getAllClubs,
     generateClubCode
 };
