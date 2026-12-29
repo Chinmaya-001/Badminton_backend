@@ -2821,7 +2821,6 @@ const createClubReferee = async (req, res) => {
         });
     }
 };
-
 const getClubRefereeById = async (req, res) => {
     try {
         const { refereeId } = req.params;
@@ -2834,15 +2833,31 @@ const getClubRefereeById = async (req, res) => {
             });
         }
 
+        if (
+            !/^[1-9]\d{0,18}$/.test(refereeId) ||
+            BigInt(refereeId) > 9223372036854775807n
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid referee ID"
+            });
+        }
+
         const result = await pool.query(
             `SELECT
                 id,
                 name,
                 email,
                 phone,
+                gender,
+                photo_url,
                 is_active,
-                created_at
-             FROM referees
+                is_available,
+                club_id,
+                created_at,
+                updated_at,
+                last_login_at
+             FROM public.referees
              WHERE id = $1
              AND club_id = $2`,
             [refereeId, clubId]
@@ -2855,9 +2870,34 @@ const getClubRefereeById = async (req, res) => {
             });
         }
 
+        const referee = result.rows[0];
+
         return res.status(200).json({
             success: true,
-            referee: result.rows[0]
+            referee: {
+                id: referee.id,
+                name: referee.name,
+                email: referee.email,
+                phone: referee.phone,
+                gender: referee.gender || null,
+
+                photoUrl: referee.photo_url
+                    ? await getPhotoSignedUrl(referee.photo_url)
+                    : null,
+
+                is_active: referee.is_active,
+                created_at: referee.created_at,
+
+                isActive: referee.is_active,
+                isAvailable: referee.is_available,
+
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null,
+
+                createdAt: referee.created_at,
+                updatedAt: referee.updated_at,
+                lastLoginAt: referee.last_login_at
+            }
         });
 
     } catch (error) {
@@ -2869,14 +2909,14 @@ const getClubRefereeById = async (req, res) => {
         });
     }
 };
-
-
 const updateClubReferee = async (req, res) => {
     try {
         const { refereeId } = req.params;
         const clubId = req.user.clubId;
-        const { name, email, phone } = req.body;
 
+        const { name, email, phone, gender } = req.body;
+
+        // Validate club access
         if (!clubId) {
             return res.status(403).json({
                 success: false,
@@ -2884,10 +2924,41 @@ const updateClubReferee = async (req, res) => {
             });
         }
 
+        // Validate referee ID
+        if (
+            !/^[1-9]\d{0,18}$/.test(refereeId) ||
+            BigInt(refereeId) > 9223372036854775807n
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid referee ID"
+            });
+        }
+
+        // Check referee belongs to the club
+        const existingReferee = await pool.query(
+            `SELECT id
+             FROM public.referees
+             WHERE id = $1
+             AND club_id = $2`,
+            [refereeId, clubId]
+        );
+
+        if (existingReferee.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Referee not found in your club"
+            });
+        }
+
         const fieldsToUpdate = {};
 
+        // Validate name
         if (name !== undefined) {
-            if (!name.trim()) {
+            if (
+                typeof name !== "string" ||
+                !name.trim()
+            ) {
                 return res.status(400).json({
                     success: false,
                     message: "Name cannot be empty"
@@ -2897,21 +2968,82 @@ const updateClubReferee = async (req, res) => {
             fieldsToUpdate.name = name.trim();
         }
 
+        // Validate email
         if (email !== undefined) {
-            fieldsToUpdate.email = email?.trim() || null;
-        }
-
-        if (phone !== undefined) {
-            if (!phone.trim()) {
+            if (
+                email !== null &&
+                typeof email !== "string"
+            ) {
                 return res.status(400).json({
                     success: false,
-                    message: "Phone cannot be empty"
+                    message: "Invalid email address"
+                });
+            }
+
+            const normalizedEmail =
+                email?.trim().toLowerCase() || null;
+
+            if (
+                normalizedEmail &&
+                !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+                    normalizedEmail
+                )
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid email address"
+                });
+            }
+
+            fieldsToUpdate.email = normalizedEmail;
+        }
+
+        // Validate phone
+        if (phone !== undefined) {
+            if (
+                typeof phone !== "string" ||
+                !/^[6-9]\d{9}$/.test(phone.trim())
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid phone number"
                 });
             }
 
             fieldsToUpdate.phone = phone.trim();
         }
 
+        // Validate gender
+        if (gender !== undefined) {
+            if (
+                gender !== null &&
+                typeof gender !== "string"
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid gender"
+                });
+            }
+
+            const normalizedGender =
+                gender?.trim().toUpperCase() || null;
+
+            if (
+                normalizedGender &&
+                !["MALE", "FEMALE", "OTHER"].includes(
+                    normalizedGender
+                )
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid gender"
+                });
+            }
+
+            fieldsToUpdate.gender = normalizedGender;
+        }
+
+        // Check if there are fields to update
         if (Object.keys(fieldsToUpdate).length === 0) {
             return res.status(400).json({
                 success: false,
@@ -2919,32 +3051,78 @@ const updateClubReferee = async (req, res) => {
             });
         }
 
+        // Check duplicate phone or email
+        if (
+            fieldsToUpdate.phone !== undefined ||
+            fieldsToUpdate.email !== undefined
+        ) {
+            const duplicateResult = await pool.query(
+                `SELECT id
+                 FROM public.referees
+                 WHERE club_id = $1
+                 AND id <> $2
+                 AND (
+                    ($3::varchar IS NOT NULL AND phone = $3)
+                    OR
+                    ($4::varchar IS NOT NULL AND LOWER(email) = $4)
+                 )`,
+                [
+                    clubId,
+                    refereeId,
+                    fieldsToUpdate.phone || null,
+                    fieldsToUpdate.email || null
+                ]
+            );
+
+            if (duplicateResult.rows.length > 0) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A referee with this email or phone already exists in your club"
+                });
+            }
+        }
+
+        // Build dynamic update query
         const queryParams = [];
         let paramIndex = 1;
 
-        const setClauses = Object.keys(fieldsToUpdate).map(key => {
+        const setClauses = Object.keys(
+            fieldsToUpdate
+        ).map(key => {
             queryParams.push(fieldsToUpdate[key]);
             return `${key} = $${paramIndex++}`;
         });
+
+        // Update modification timestamp
+        setClauses.push(
+            "updated_at = CURRENT_TIMESTAMP"
+        );
 
         queryParams.push(refereeId);
         const refereeIdParam = paramIndex++;
 
         queryParams.push(clubId);
+        const clubIdParam = paramIndex;
 
+        // Update referee
         const result = await pool.query(
-            `UPDATE referees
+            `UPDATE public.referees
              SET ${setClauses.join(", ")}
              WHERE id = $${refereeIdParam}
-             AND club_id = $${paramIndex}
+             AND club_id = $${clubIdParam}
              RETURNING
                 id,
                 name,
                 email,
                 phone,
+                gender,
+                photo_url,
                 is_active,
+                is_available,
                 club_id,
-                created_at`,
+                created_at,
+                updated_at,
+                last_login_at`,
             queryParams
         );
 
@@ -2955,14 +3133,37 @@ const updateClubReferee = async (req, res) => {
             });
         }
 
+        const referee = result.rows[0];
+
+        // Return updated referee details
         return res.status(200).json({
             success: true,
             message: "Referee updated successfully",
-            referee: result.rows[0]
+
+            referee: {
+                ...referee,
+
+                photoUrl: referee.photo_url
+                    ? await getPhotoSignedUrl(referee.photo_url)
+                    : null,
+
+                isActive: referee.is_active,
+                isAvailable: referee.is_available,
+
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null,
+
+                createdAt: referee.created_at,
+                updatedAt: referee.updated_at,
+                lastLoginAt: referee.last_login_at
+            }
         });
 
     } catch (error) {
-        console.error("Update club referee error:", error);
+        console.error(
+            "Update club referee error:",
+            error
+        );
 
         if (error.code === "23505") {
             return res.status(409).json({
@@ -2977,13 +3178,13 @@ const updateClubReferee = async (req, res) => {
         });
     }
 };
-
 const updateClubRefereeStatus = async (req, res) => {
     try {
         const { refereeId } = req.params;
         const { isActive } = req.body || {};
         const clubId = req.user.clubId;
 
+        // Validate club access
         if (!clubId) {
             return res.status(403).json({
                 success: false,
@@ -2991,6 +3192,18 @@ const updateClubRefereeStatus = async (req, res) => {
             });
         }
 
+        // Validate referee ID
+        if (
+            !/^[1-9]\d{0,18}$/.test(refereeId) ||
+            BigInt(refereeId) > 9223372036854775807n
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid referee ID"
+            });
+        }
+
+        // Validate account status
         if (typeof isActive !== "boolean") {
             return res.status(400).json({
                 success: false,
@@ -2998,9 +3211,57 @@ const updateClubRefereeStatus = async (req, res) => {
             });
         }
 
+        // Check referee belongs to the club
+        const existingReferee = await pool.query(
+            `SELECT id, is_active
+             FROM public.referees
+             WHERE id = $1
+             AND club_id = $2`,
+            [refereeId, clubId]
+        );
+
+        if (existingReferee.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Referee not found in your club"
+            });
+        }
+
+        // Prevent deactivation during a live match
+        if (!isActive) {
+            const liveMatches = await pool.query(
+                `SELECT EXISTS (
+                    SELECT 1
+                    FROM public.matches
+                    WHERE referee_id = $1
+                    AND club_id = $2
+                    AND status = 'LIVE'
+
+                    UNION ALL
+
+                    SELECT 1
+                    FROM public.doubles_matches
+                    WHERE referee_id = $1
+                    AND club_id = $2
+                    AND status = 'LIVE'
+                ) AS has_live_match`,
+                [refereeId, clubId]
+            );
+
+            if (liveMatches.rows[0].has_live_match) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Cannot deactivate a referee during a live match"
+                });
+            }
+        }
+
+        // Update account status
         const result = await pool.query(
-            `UPDATE referees
-             SET is_active = $1
+            `UPDATE public.referees
+             SET
+                is_active = $1,
+                updated_at = CURRENT_TIMESTAMP
              WHERE id = $2
              AND club_id = $3
              RETURNING
@@ -3008,8 +3269,14 @@ const updateClubRefereeStatus = async (req, res) => {
                 name,
                 email,
                 phone,
+                gender,
+                photo_url,
                 is_active,
-                club_id`,
+                is_available,
+                club_id,
+                created_at,
+                updated_at,
+                last_login_at`,
             [isActive, refereeId, clubId]
         );
 
@@ -3020,16 +3287,39 @@ const updateClubRefereeStatus = async (req, res) => {
             });
         }
 
+        const referee = result.rows[0];
+
         return res.status(200).json({
             success: true,
+
             message: isActive
                 ? "Referee activated successfully"
                 : "Referee deactivated successfully",
-            referee: result.rows[0]
+
+            referee: {
+                ...referee,
+
+                photoUrl: referee.photo_url
+                    ? await getPhotoSignedUrl(referee.photo_url)
+                    : null,
+
+                isActive: referee.is_active,
+                isAvailable: referee.is_available,
+
+                clubId: Number(clubId),
+                clubName: req.user.clubName || null,
+
+                createdAt: referee.created_at,
+                updatedAt: referee.updated_at,
+                lastLoginAt: referee.last_login_at
+            }
         });
 
     } catch (error) {
-        console.error("Update club referee status error:", error);
+        console.error(
+            "Update club referee status error:",
+            error
+        );
 
         return res.status(500).json({
             success: false,
@@ -3037,8 +3327,6 @@ const updateClubRefereeStatus = async (req, res) => {
         });
     }
 };
-
-
 
 const getClubRegistrationCode = async (req, res) => {
     try {
