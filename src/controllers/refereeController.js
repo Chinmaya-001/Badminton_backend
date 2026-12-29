@@ -660,6 +660,17 @@ const updateScore = async (req, res) => {
 };
 const getMyMatches = async (req, res) => {
     try {
+
+        console.log("[REFEREE MATCHES] API called");
+
+console.log("[REFEREE MATCHES] User:", {
+    id: req.user.id,
+    role: req.user.role,
+    clubId: req.user.clubId
+});
+
+console.log("[REFEREE MATCHES] Status:", req.query.status);
+
         const refereeId = req.user.id;
         const clubId = req.user.clubId;
 
