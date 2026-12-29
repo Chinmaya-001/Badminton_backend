@@ -17,7 +17,6 @@ const {
     updateProfile,
     updatePassword
 } = require("../controllers/accountController");
-const { Profiler } = require("react");
 
 const router = express.Router();
 
