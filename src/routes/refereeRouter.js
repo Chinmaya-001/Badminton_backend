@@ -1,9 +1,11 @@
 const express = require("express");
 
 const {
+    getRefereeProfile,
     startMatch,
     updateScore,
-    getMyMatches
+    getMyMatches,
+    updateRefereeAvailability
 } = require("../controllers/refereeController");
 
 const {
@@ -15,21 +17,22 @@ const {
     updateProfile,
     updatePassword
 } = require("../controllers/accountController");
+const { Profiler } = require("react");
 
 const router = express.Router();
 
 router.use(authenticate);
 router.use(requireReferee);
 
-router.patch(
-    "/me/profile",
-    updateProfile
-);
 
-router.patch(
-    "/me/password",
-    updatePassword
-);
+
+router.get("/me/profile",getRefereeProfile);
+
+router.patch("/me/profile",updateProfile);
+
+router.patch("/me/password",updatePassword);
+
+router.patch("/update-avalibility", updateRefereeAvailability)
 
 router.get("/matches", getMyMatches);
 

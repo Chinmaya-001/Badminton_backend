@@ -21,9 +21,14 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Serve the landing page's CSS, JavaScript, and image assets.
+// Serve landing page files
 app.use(express.static(path.join(__dirname, "view", "index")));
 
+// Serve shared assets
+app.use("/assets", express.static(path.join(__dirname, "view", "assets")));
+
+// Serve club pages
+app.use("/club", express.static(path.join(__dirname, "view", "club")));
 const pool = require("./config/database");
 
 app.get("/health", (req, res) => {

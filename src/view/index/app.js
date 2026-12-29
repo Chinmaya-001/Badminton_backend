@@ -1,6 +1,6 @@
 // Confirm this endpoint against your deployed backend.
 const API_URL =
-    "https://badminton-backend-47ut.onrender.com/api/ranking";
+    "https://shuttlex.online/api/ranking";
 
 const rankingTable = document.getElementById("rankingTable");
 const searchPlayer = document.getElementById("searchPlayer");

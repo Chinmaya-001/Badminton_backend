@@ -8,6 +8,104 @@ const {
     calculateRatingChange
 } = require("../utils/elo");
 
+
+const getRefereeProfile = async (req, res) => {
+    try {
+        const refereeId = req.user.id;
+
+        const result = await pool.query(
+            `SELECT
+                r.id,
+                r.name,
+                r.email,
+                r.phone,
+                r.gender,
+                r.photo_url,
+                r.is_active,
+                r.is_available,
+                r.club_id,
+                r.created_at,
+                r.updated_at,
+                r.last_login_at,
+
+                c.name AS club_name,
+                c.status AS club_status
+
+             FROM public.referees r
+
+             JOIN public.clubs c
+                ON c.id = r.club_id
+
+             WHERE r.id = $1`,
+            [refereeId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Referee not found"
+            });
+        }
+
+        const referee = result.rows[0];
+
+        // Check account status
+        if (!referee.is_active) {
+            return res.status(403).json({
+                success: false,
+                message: "Referee account is inactive"
+            });
+        }
+
+        // Check club status
+        if (referee.club_status !== "ACTIVE") {
+            return res.status(403).json({
+                success: false,
+                message: "Your club is inactive or suspended"
+            });
+        }
+
+        // Generate signed profile photo URL
+        const photoUrl = referee.photo_url
+            ? await getPhotoSignedUrl(referee.photo_url)
+            : null;
+
+        return res.status(200).json({
+            success: true,
+
+            referee: {
+                id: referee.id,
+                name: referee.name,
+                email: referee.email,
+                phone: referee.phone,
+                gender: referee.gender || null,
+                photoUrl,
+
+                role: "REFEREE",
+
+                isActive: referee.is_active,
+                isAvailable: referee.is_available,
+
+                clubId: Number(referee.club_id),
+                clubName: referee.club_name,
+
+                createdAt: referee.created_at,
+                updatedAt: referee.updated_at,
+                lastLoginAt: referee.last_login_at
+            }
+        });
+
+    } catch (error) {
+        console.error("Get referee profile error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get referee profile"
+        });
+    }
+};
+
+
 const startMatch = async (req, res) => {
     try {
         const { matchId } = req.params;
@@ -695,8 +793,120 @@ const getMyMatches = async (req, res) => {
     }
 };
 
+const updateRefereeAvailability = async (req, res) => {
+    try {
+        const refereeId = req.user.id;
+
+        const { isAvailable } = req.body || {};
+
+        // Validate availability
+        if (typeof isAvailable !== "boolean") {
+            return res.status(400).json({
+                success: false,
+                message: "isAvailable must be a boolean"
+            });
+        }
+
+        // Check referee account and club status
+        const existingResult = await pool.query(
+            `SELECT
+                r.id,
+                r.is_active,
+                r.club_id,
+                c.status AS club_status
+             FROM public.referees r
+             JOIN public.clubs c
+                ON c.id = r.club_id
+             WHERE r.id = $1`,
+            [refereeId]
+        );
+
+        if (existingResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Referee not found"
+            });
+        }
+
+        const referee = existingResult.rows[0];
+
+        if (
+            !referee.is_active ||
+            referee.club_status !== "ACTIVE"
+        ) {
+            return res.status(403).json({
+                success: false,
+                message: "Referee account or club is inactive"
+            });
+        }
+
+        // Update availability
+        const result = await pool.query(
+            `UPDATE public.referees r
+             SET
+                is_available = $1,
+                updated_at = CURRENT_TIMESTAMP
+             WHERE r.id = $2
+             AND r.is_active = TRUE
+             AND EXISTS (
+                SELECT 1
+                FROM public.clubs c
+                WHERE c.id = r.club_id
+                AND c.status = 'ACTIVE'
+             )
+             RETURNING
+                r.id,
+                r.is_active,
+                r.is_available,
+                r.updated_at`,
+            [
+                isAvailable,
+                refereeId
+            ]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(403).json({
+                success: false,
+                message: "Referee account or club is inactive"
+            });
+        }
+
+        const updatedReferee = result.rows[0];
+
+        return res.status(200).json({
+            success: true,
+
+            message: isAvailable
+                ? "You are now available for matches"
+                : "You are now unavailable for matches",
+
+            referee: {
+                id: updatedReferee.id,
+                isActive: updatedReferee.is_active,
+                isAvailable: updatedReferee.is_available,
+                updatedAt: updatedReferee.updated_at
+            }
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Update referee availability error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update availability"
+        });
+    }
+};
+
 module.exports = {
+    getRefereeProfile,
     startMatch,
     updateScore,
-    getMyMatches
+    getMyMatches,
+    updateRefereeAvailability
 };

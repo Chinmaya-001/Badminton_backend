@@ -1795,21 +1795,41 @@ const createClubMatch = async (req, res) => {
             });
         }
 
-        // Check referee belongs to this club
+      // Check referee belongs to this club and is available
 if (refereeId) {
     const refereeResult = await pool.query(
-        `SELECT id
-         FROM referees
+        `SELECT
+            id,
+            is_active,
+            is_available
+         FROM public.referees
          WHERE id = $1
-         AND club_id = $2
-         AND is_active = TRUE`,
+         AND club_id = $2`,
         [refereeId, clubId]
     );
 
     if (refereeResult.rows.length === 0) {
         return res.status(404).json({
             success: false,
-            message: "Referee not found or inactive in your club"
+            message: "Referee not found in your club"
+        });
+    }
+
+    const referee = refereeResult.rows[0];
+
+    // Check account status
+    if (!referee.is_active) {
+        return res.status(409).json({
+            success: false,
+            message: "Referee account is inactive"
+        });
+    }
+
+    // Check availability
+    if (!referee.is_available) {
+        return res.status(409).json({
+            success: false,
+            message: "Referee is currently unavailable for matches"
         });
     }
 }

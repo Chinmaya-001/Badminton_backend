@@ -43,13 +43,18 @@ const {
 
 const {
     uploadPlayerPhoto,
-    getPhotoSignedUrl,
-    deletePlayerPhoto
+    uploadRefereePhoto,
+    deletePlayerPhoto,
+    deleteRefereePhoto,
+    getPhotoSignedUrl
 } = require("../config/supabase");
-
 const updateProfile = async (req, res) => {
-    try {
 
+    let newPhotoPath = null;
+    let oldPhotoPath = null;
+    let profileUpdated = false;
+
+    try {
         const userId = req.user.id;
         const role = req.user.role;
 
@@ -62,48 +67,175 @@ const updateProfile = async (req, res) => {
             });
         }
 
+        const isPlayer = role === "PLAYER";
+        const isReferee = role === "REFEREE";
+        const supportsPhoto = isPlayer || isReferee;
+        const supportsGender = isPlayer || isReferee;
+
         const {
             name,
             email,
             phone,
             gender
-        } = req.body;
+        } = req.body || {};
 
         const hasPhoto = !!req.file;
 
-        if (!name && !email && !phone && !gender && !hasPhoto) {
+        // --------------------------------------------
+        // Validate provided fields
+        // --------------------------------------------
+
+        if (
+            name === undefined &&
+            email === undefined &&
+            phone === undefined &&
+            gender === undefined &&
+            !hasPhoto
+        ) {
             return res.status(400).json({
                 success: false,
-                message: "At least one field is required to update profile"
+                message: "At least one field is required"
             });
         }
 
-        let normalizedGender = null;
-        if (gender !== undefined) {
-            if (role === "PLAYER") {
-                const genderCheck = validateAndNormalizeGender(gender, false);
-                if (!genderCheck.valid) {
-                    return res.status(400).json({
-                        success: false,
-                        message: genderCheck.message
-                    });
-                }
-                normalizedGender = genderCheck.value;
-            }
+        if (
+            name !== undefined &&
+            (typeof name !== "string" || !name.trim())
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid name"
+            });
+        }
+
+        if (
+            email !== undefined &&
+            (
+                typeof email !== "string" ||
+                !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+            )
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid email address"
+            });
+        }
+
+        if (
+            phone !== undefined &&
+            (
+                typeof phone !== "string" ||
+                !/^[6-9]\d{9}$/.test(phone.trim())
+            )
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid phone number"
+            });
+        }
+
+        if (hasPhoto && !supportsPhoto) {
+            return res.status(400).json({
+                success: false,
+                message: "Profile photo is not supported for this role"
+            });
         }
 
         // --------------------------------------------
-        // Check email
+        // Get referee club information
         // --------------------------------------------
 
-        if (email) {
+        let clubId = null;
+
+        if (isReferee) {
+
+            const refereeResult = await pool.query(
+                `SELECT
+                    r.club_id,
+                    r.is_active,
+                    c.status AS club_status
+                 FROM public.referees r
+                 JOIN public.clubs c ON c.id = r.club_id
+                 WHERE r.id = $1`,
+                [userId]
+            );
+
+            if (refereeResult.rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Referee not found"
+                });
+            }
+
+            const referee = refereeResult.rows[0];
+
+            if (
+                !referee.is_active ||
+                referee.club_status !== "ACTIVE"
+            ) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Referee account or club is inactive"
+                });
+            }
+
+            clubId = referee.club_id;
+        }
+
+        // --------------------------------------------
+        // Validate gender
+        // --------------------------------------------
+
+        let normalizedGender = null;
+
+        if (gender !== undefined) {
+
+            if (!supportsGender) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Gender update is not supported"
+                });
+            }
+
+            const genderCheck =
+                validateAndNormalizeGender(gender, false);
+
+            if (!genderCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    message: genderCheck.message
+                });
+            }
+
+            normalizedGender = genderCheck.value;
+        }
+
+        // --------------------------------------------
+        // Check duplicate email
+        // --------------------------------------------
+
+        if (email !== undefined) {
+
+            const emailQuery = `
+                SELECT id
+                FROM ${account.table}
+                WHERE LOWER(email) = LOWER($1)
+                AND id <> $2
+                ${isReferee ? "AND club_id = $3" : ""}
+            `;
+
+            const emailParams = [
+                email.trim(),
+                userId
+            ];
+
+            if (isReferee) {
+                emailParams.push(clubId);
+            }
 
             const emailResult = await pool.query(
-                `SELECT id
-                 FROM ${account.table}
-                 WHERE LOWER(email) = LOWER($1)
-                 AND id <> $2`,
-                [email.trim(), userId]
+                emailQuery,
+                emailParams
             );
 
             if (emailResult.rows.length > 0) {
@@ -114,19 +246,32 @@ const updateProfile = async (req, res) => {
             }
         }
 
-
         // --------------------------------------------
-        // Check phone
+        // Check duplicate phone
         // --------------------------------------------
 
-        if (phone) {
+        if (phone !== undefined) {
+
+            const phoneQuery = `
+                SELECT id
+                FROM ${account.table}
+                WHERE phone = $1
+                AND id <> $2
+                ${isReferee ? "AND club_id = $3" : ""}
+            `;
+
+            const phoneParams = [
+                phone.trim(),
+                userId
+            ];
+
+            if (isReferee) {
+                phoneParams.push(clubId);
+            }
 
             const phoneResult = await pool.query(
-                `SELECT id
-                 FROM ${account.table}
-                 WHERE phone = $1
-                 AND id <> $2`,
-                [phone.trim(), userId]
+                phoneQuery,
+                phoneParams
             );
 
             if (phoneResult.rows.length > 0) {
@@ -138,34 +283,38 @@ const updateProfile = async (req, res) => {
         }
 
         // --------------------------------------------
-        // Handle Photo Upload if present
+        // Upload profile photo
         // --------------------------------------------
-        let newPhotoPath = null;
-        let oldPhotoPath = null;
 
-        if (hasPhoto && role === "PLAYER") {
-            const playerQuery = await pool.query(
-                `SELECT photo_url FROM players WHERE id = $1`,
+        if (hasPhoto && supportsPhoto) {
+
+            const photoResult = await pool.query(
+                `SELECT photo_url
+                 FROM ${account.table}
+                 WHERE id = $1`,
                 [userId]
             );
-            if (playerQuery.rows.length > 0) {
-                oldPhotoPath = playerQuery.rows[0].photo_url;
-            }
 
-            try {
-                newPhotoPath = await uploadPlayerPhoto(
-                    userId,
-                    req.file.buffer,
-                    req.file.mimetype,
-                    req.file.originalname
-                );
-            } catch (uploadErr) {
-                console.error("Profile photo upload failed:", uploadErr);
-                return res.status(500).json({
+            if (photoResult.rows.length === 0) {
+                return res.status(404).json({
                     success: false,
-                    message: "Failed to upload new profile photo"
+                    message: "Account not found"
                 });
             }
+
+            oldPhotoPath =
+                photoResult.rows[0].photo_url;
+
+            const uploadPhoto = isPlayer
+                ? uploadPlayerPhoto
+                : uploadRefereePhoto;
+
+            newPhotoPath = await uploadPhoto(
+                userId,
+                req.file.buffer,
+                req.file.mimetype,
+                req.file.originalname
+            );
         }
 
         // --------------------------------------------
@@ -184,7 +333,7 @@ const updateProfile = async (req, res) => {
 
         if (email !== undefined) {
             fields.push(`email = $${parameterIndex++}`);
-            values.push(email.trim());
+            values.push(email.trim().toLowerCase());
         }
 
         if (phone !== undefined) {
@@ -192,63 +341,152 @@ const updateProfile = async (req, res) => {
             values.push(phone.trim());
         }
 
-        if (normalizedGender !== null && role === "PLAYER") {
+        if (gender !== undefined && supportsGender) {
             fields.push(`gender = $${parameterIndex++}`);
             values.push(normalizedGender);
         }
 
-        if (newPhotoPath !== null && role === "PLAYER") {
+        if (newPhotoPath !== null && supportsPhoto) {
             fields.push(`photo_url = $${parameterIndex++}`);
             values.push(newPhotoPath);
         }
 
+        if (fields.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "No valid fields to update"
+            });
+        }
+
+        if (isReferee) {
+            fields.push(
+                "updated_at = CURRENT_TIMESTAMP"
+            );
+        }
+
         values.push(userId);
 
-        const returningFields = role === "PLAYER"
-            ? "id, name, email, phone, gender, photo_url"
-            : "id, name, email, phone";
+        let whereClause = `id = $${parameterIndex++}`;
+
+        if (isReferee) {
+            whereClause += `
+                AND club_id = $${parameterIndex++}
+                AND is_active = TRUE
+                AND EXISTS (
+                    SELECT 1
+                    FROM public.clubs c
+                    WHERE c.id = referees.club_id
+                    AND c.status = 'ACTIVE'
+                )
+            `;
+
+            values.push(clubId);
+        }
+
+        let returningFields = "id, name, email, phone";
+
+        if (supportsPhoto) {
+            returningFields += ", gender, photo_url";
+        }
+
+        if (isReferee) {
+            returningFields += `,
+                club_id,
+                is_active,
+                is_available,
+                updated_at
+            `;
+        }
+
+        // --------------------------------------------
+        // Update database
+        // --------------------------------------------
 
         const result = await pool.query(
             `UPDATE ${account.table}
              SET ${fields.join(", ")}
-             WHERE id = $${parameterIndex}
+             WHERE ${whereClause}
              RETURNING ${returningFields}`,
             values
         );
 
         if (result.rows.length === 0) {
-            return res.status(404).json({
+
+            return res.status(isReferee ? 403 : 404).json({
                 success: false,
-                message: "Account not found"
+                message: isReferee
+                    ? "Referee account or club is inactive"
+                    : "Account not found"
             });
         }
+
+        profileUpdated = true;
 
         const updatedAccount = result.rows[0];
 
-        // Delete old photo in background if updated
-        if (newPhotoPath && oldPhotoPath && oldPhotoPath !== newPhotoPath) {
-            deletePlayerPhoto(oldPhotoPath).catch(err => {
-                console.error("Non-critical error deleting old photo:", err);
-            });
+        // --------------------------------------------
+        // Delete previous profile photo
+        // --------------------------------------------
+
+        if (
+            newPhotoPath &&
+            oldPhotoPath &&
+            oldPhotoPath !== newPhotoPath
+        ) {
+            const deletePhoto = isPlayer
+                ? deletePlayerPhoto
+                : deleteRefereePhoto;
+
+            const expectedPrefix = isPlayer
+                ? `players/${userId}/`
+                : `referees/${userId}/`;
+
+            if (oldPhotoPath.startsWith(expectedPrefix)) {
+                deletePhoto(oldPhotoPath).catch(error => {
+                    console.error(
+                        "Failed to delete old photo:",
+                        error
+                    );
+                });
+            }
         }
+
+        // --------------------------------------------
+        // Generate signed photo URL
+        // --------------------------------------------
 
         let photoUrl = null;
-        if (role === "PLAYER") {
-            photoUrl = await getPhotoSignedUrl(updatedAccount.photo_url);
+
+        if (supportsPhoto) {
+            photoUrl = await getPhotoSignedUrl(
+                updatedAccount.photo_url
+            );
         }
 
-        res.status(200).json({
+        // --------------------------------------------
+        // Response
+        // --------------------------------------------
+
+        return res.status(200).json({
             success: true,
             message: "Profile updated successfully",
+
             account: {
                 id: updatedAccount.id,
                 name: updatedAccount.name,
                 email: updatedAccount.email,
                 phone: updatedAccount.phone,
 
-                ...(role === "PLAYER" && {
+                ...(supportsPhoto && {
                     gender: updatedAccount.gender || null,
                     photoUrl
+                }),
+
+                ...(isReferee && {
+                    clubId: Number(updatedAccount.club_id),
+                    isActive: updatedAccount.is_active,
+                    isAvailable: updatedAccount.is_available,
+                    updatedAt: updatedAccount.updated_at
                 }),
 
                 role
@@ -257,15 +495,31 @@ const updateProfile = async (req, res) => {
 
     } catch (error) {
 
-        console.error(
-            "Update profile error:",
-            error
-        );
+        console.error("Update profile error:", error);
 
-        res.status(500).json({
+        if (error.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "Email or phone is already in use"
+            });
+        }
+
+        return res.status(500).json({
             success: false,
             message: "Failed to update profile"
         });
+
+    } finally {
+
+        // Remove newly uploaded photo if database update failed
+        if (newPhotoPath && !profileUpdated) {
+
+            const deletePhoto = req.user.role === "PLAYER"
+                ? deletePlayerPhoto
+                : deleteRefereePhoto;
+
+            await deletePhoto(newPhotoPath);
+        }
     }
 };
 
@@ -276,7 +530,6 @@ const updateProfile = async (req, res) => {
 
 const updatePassword = async (req, res) => {
     try {
-
         const userId = req.user.id;
         const role = req.user.role;
 
@@ -289,42 +542,77 @@ const updatePassword = async (req, res) => {
             });
         }
 
+        const isReferee = role === "REFEREE";
+
         const {
             currentPassword,
             newPassword
-        } = req.body;
+        } = req.body || {};
 
+        // --------------------------------------------
+        // Validate passwords
+        // --------------------------------------------
 
-        if (!currentPassword || !newPassword) {
+        if (
+            typeof currentPassword !== "string" ||
+            typeof newPassword !== "string" ||
+            !currentPassword.trim() ||
+            !newPassword.trim()
+        ) {
             return res.status(400).json({
                 success: false,
-                message:
-                    "Current password and new password are required"
+                message: "Current password and new password are required"
             });
         }
 
+        const minLength = isReferee ? 8 : 6;
 
-        if (newPassword.length < 6) {
+        if (newPassword.length < minLength) {
             return res.status(400).json({
                 success: false,
-                message:
-                    "New password must be at least 6 characters"
+                message: `New password must be at least ${minLength} characters`
             });
         }
 
+        if (Buffer.byteLength(newPassword, "utf8") > 72) {
+            return res.status(400).json({
+                success: false,
+                message: "New password must not exceed 72 bytes"
+            });
+        }
 
         // --------------------------------------------
-        // Get current password
+        // Get account information
         // --------------------------------------------
 
-        const result = await pool.query(
-            `SELECT
-                id,
-                password_hash
-             FROM ${account.table}
-             WHERE id = $1`,
-            [userId]
-        );
+        let result;
+
+        if (isReferee) {
+
+            result = await pool.query(
+                `SELECT
+                    r.id,
+                    r.password_hash,
+                    r.is_active,
+                    c.status AS club_status
+                 FROM public.referees r
+                 JOIN public.clubs c
+                    ON c.id = r.club_id
+                 WHERE r.id = $1`,
+                [userId]
+            );
+
+        } else {
+
+            result = await pool.query(
+                `SELECT
+                    id,
+                    password_hash
+                 FROM ${account.table}
+                 WHERE id = $1`,
+                [userId]
+            );
+        }
 
         if (result.rows.length === 0) {
             return res.status(404).json({
@@ -335,16 +623,38 @@ const updatePassword = async (req, res) => {
 
         const accountData = result.rows[0];
 
+        // --------------------------------------------
+        // Check referee account and club status
+        // --------------------------------------------
+
+        if (
+            isReferee &&
+            (
+                !accountData.is_active ||
+                accountData.club_status !== "ACTIVE"
+            )
+        ) {
+            return res.status(403).json({
+                success: false,
+                message: "Referee account or club is inactive"
+            });
+        }
+
+        if (!accountData.password_hash) {
+            return res.status(400).json({
+                success: false,
+                message: "Password is not configured for this account"
+            });
+        }
 
         // --------------------------------------------
-        // Verify old password
+        // Verify current password
         // --------------------------------------------
 
-        const passwordMatch =
-            await comparePassword(
-                currentPassword,
-                accountData.password_hash
-            );
+        const passwordMatch = await comparePassword(
+            currentPassword,
+            accountData.password_hash
+        );
 
         if (!passwordMatch) {
             return res.status(401).json({
@@ -353,6 +663,21 @@ const updatePassword = async (req, res) => {
             });
         }
 
+        // --------------------------------------------
+        // Prevent reuse of current password
+        // --------------------------------------------
+
+        const samePassword = await comparePassword(
+            newPassword,
+            accountData.password_hash
+        );
+
+        if (samePassword) {
+            return res.status(400).json({
+                success: false,
+                message: "New password must be different from current password"
+            });
+        }
 
         // --------------------------------------------
         // Hash new password
@@ -361,23 +686,49 @@ const updatePassword = async (req, res) => {
         const newPasswordHash =
             await hashPassword(newPassword);
 
-
         // --------------------------------------------
-        // Update password
+        // Build update query
         // --------------------------------------------
 
-        await pool.query(
-            `UPDATE ${account.table}
-             SET password_hash = $1
-             WHERE id = $2`,
+        const updateQuery = isReferee
+            ? `UPDATE public.referees r
+               SET
+                    password_hash = $1,
+                    updated_at = CURRENT_TIMESTAMP
+               WHERE r.id = $2
+               AND r.password_hash = $3
+               AND r.is_active = TRUE
+               AND EXISTS (
+                    SELECT 1
+                    FROM public.clubs c
+                    WHERE c.id = r.club_id
+                    AND c.status = 'ACTIVE'
+               )
+               RETURNING r.id`
+
+            : `UPDATE ${account.table}
+               SET password_hash = $1
+               WHERE id = $2
+               AND password_hash = $3
+               RETURNING id`;
+
+        const updateResult = await pool.query(
+            updateQuery,
             [
                 newPasswordHash,
-                userId
+                userId,
+                accountData.password_hash
             ]
         );
 
+        if (updateResult.rows.length === 0) {
+            return res.status(409).json({
+                success: false,
+                message: "Account status or password has changed. Please try again"
+            });
+        }
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             message: "Password updated successfully"
         });
@@ -389,12 +740,13 @@ const updatePassword = async (req, res) => {
             error
         );
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to update password"
         });
     }
 };
+
 
 // --------------------------------------------------
 // DELETE PLAYER ACCOUNT

@@ -7,6 +7,15 @@ const {
     hashPassword
 } = require("../utils/password");
 
+const {
+    uploadPlayerPhoto,
+    uploadRefereePhoto,
+    deletePlayerPhoto,
+    deleteRefereePhoto,
+    getPhotoSignedUrl
+} = require("../config/supabase");
+
+
 const adminLogin = async (req, res) => {
     try {
         const { email, password } = req.body;
@@ -119,34 +128,77 @@ const adminLogin = async (req, res) => {
     }
 };
 
-
 const refereeLogin = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password, clubId } = req.body || {};
 
-        if (!email || !password) {
+        // Validate credentials
+        if (
+            typeof email !== "string" ||
+            !email.trim() ||
+            typeof password !== "string" ||
+            !password.trim()
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Email and password are required"
             });
         }
 
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Validate email format
+        if (
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid email address"
+            });
+        }
+
+        // Validate optional club ID
+        if (
+            clubId != null &&
+            (
+                !/^[1-9]\d{0,18}$/.test(String(clubId)) ||
+                BigInt(String(clubId)) > 9223372036854775807n
+            )
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid club ID"
+            });
+        }
+
+        // Fetch referee and club information
         const result = await pool.query(
             `SELECT
-                id,
-                name,
-                email,
-                password_hash,
-                 is_active,
-                 club_id,
-                 (
-                    SELECT name
-                    FROM clubs
-                    WHERE clubs.id = referees.club_id
-                 ) AS club_name
-             FROM referees
-             WHERE email = $1`,
-            [email]
+                r.id,
+                r.name,
+                r.email,
+                r.phone,
+                r.gender,
+                r.photo_url,
+                r.password_hash,
+                r.is_active,
+                r.is_available,
+                r.club_id,
+                r.created_at,
+                r.updated_at,
+                r.last_login_at,
+
+                c.name AS club_name,
+                c.status AS club_status
+
+             FROM public.referees r
+
+             JOIN public.clubs c
+                ON c.id = r.club_id
+
+             WHERE LOWER(r.email) = $1
+             AND ($2::bigint IS NULL OR r.club_id = $2)`,
+            [normalizedEmail, clubId ?? null]
         );
 
         if (result.rows.length === 0) {
@@ -156,8 +208,48 @@ const refereeLogin = async (req, res) => {
             });
         }
 
-        const referee = result.rows[0];
+        // Verify password against matching accounts
+        const matchingReferees = [];
 
+        for (const account of result.rows) {
+            if (!account.password_hash) {
+                continue;
+            }
+
+            const passwordMatch = await comparePassword(
+                password,
+                account.password_hash
+            );
+
+            if (passwordMatch) {
+                matchingReferees.push(account);
+            }
+        }
+
+        if (matchingReferees.length === 0) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password"
+            });
+        }
+
+        // Handle duplicate credentials across clubs
+        if (matchingReferees.length > 1) {
+            return res.status(409).json({
+                success: false,
+                message: "Multiple referee accounts found. Please select your club.",
+                requiresClubSelection: true,
+
+                clubs: matchingReferees.map(account => ({
+                    clubId: Number(account.club_id),
+                    clubName: account.club_name
+                }))
+            });
+        }
+
+        const referee = matchingReferees[0];
+
+        // Check account status
         if (!referee.is_active) {
             return res.status(403).json({
                 success: false,
@@ -165,25 +257,20 @@ const refereeLogin = async (req, res) => {
             });
         }
 
-        if (!referee.password_hash) {
-            return res.status(401).json({
+        // Check club status
+        if (referee.club_status !== "ACTIVE") {
+            return res.status(403).json({
                 success: false,
-                message: "Referee account is not configured for login"
+                message: "Your club is currently inactive or suspended"
             });
         }
 
-        const passwordMatch = await comparePassword(
-            password,
-            referee.password_hash
-        );
+        // Generate profile photo URL
+        const photoUrl = referee.photo_url
+            ? await getPhotoSignedUrl(referee.photo_url)
+            : null;
 
-        if (!passwordMatch) {
-            return res.status(401).json({
-                success: false,
-                message: "Invalid email or password"
-            });
-        }
-
+        // Generate JWT
         const token = jwt.sign(
             {
                 id: referee.id,
@@ -195,29 +282,64 @@ const refereeLogin = async (req, res) => {
             }
         );
 
-        res.status(200).json({
+        // Update last login timestamp
+        const loginResult = await pool.query(
+            `UPDATE public.referees
+             SET last_login_at = CURRENT_TIMESTAMP
+             WHERE id = $1
+             AND club_id = $2
+             AND is_active = TRUE
+             RETURNING last_login_at`,
+            [referee.id, referee.club_id]
+        );
+
+        if (loginResult.rows.length === 0) {
+            return res.status(403).json({
+                success: false,
+                message: "Referee account is inactive"
+            });
+        }
+
+        return res.status(200).json({
             success: true,
             message: "Login successful",
             token,
+
             referee: {
                 id: referee.id,
                 name: referee.name,
                 email: referee.email,
-                 role: "REFEREE",
-                 clubId: referee.club_id ? Number(referee.club_id) : null,
-                 clubName: referee.club_name || null
+                phone: referee.phone,
+                gender: referee.gender || null,
+                photoUrl,
+
+                role: "REFEREE",
+
+                isActive: referee.is_active,
+                isAvailable: referee.is_available,
+
+                clubId: Number(referee.club_id),
+                clubName: referee.club_name,
+
+                createdAt: referee.created_at,
+                updatedAt: referee.updated_at,
+
+                lastLoginAt:
+                    loginResult.rows[0].last_login_at
             }
         });
 
     } catch (error) {
         console.error("Referee login error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Login failed"
         });
     }
 };
+
+
 
 const refereeRegister = async (req, res) => {
     try {
@@ -323,15 +445,6 @@ const refereeRegister = async (req, res) => {
         });
     }
 };
-
-const {
-    validateAndNormalizeGender
-} = require("../utils/gender");
-
-const {
-    uploadPlayerPhoto,
-    getPhotoSignedUrl
-} = require("../config/supabase");
 
 const playerRegister = async (req, res) => {
     try {

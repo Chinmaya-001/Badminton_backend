@@ -1,0 +1,1046 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Join ShuttleX Club Community</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700&family=Inter:wght@400;500;600;700&display=swap"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+    <style>
+        :root {
+            --primary: #acff42;
+            --background: #080d0d;
+            --surface: #101716;
+            --border: #293530;
+            --secondary: #a8b2b1;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: "Inter", sans-serif;
+            background: var(--background);
+            color: white;
+        }
+
+        a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 1200px;
+            margin: auto;
+        }
+
+        /* Navigation */
+
+        header {
+            background: #070c0c;
+            border-bottom: 1px solid var(--border);
+        }
+
+        nav {
+            min-height: 80px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 28px;
+            font-weight: 700;
+            font-style: italic;
+            letter-spacing: -1.5px;
+        }
+
+        .logo img {
+            width: 38px;
+        }
+
+        .green {
+            color: var(--primary);
+        }
+
+        .back-btn {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px 18px;
+            font-size: 14px;
+        }
+
+        .back-btn:hover {
+            color: var(--primary);
+            border-color: var(--primary);
+        }
+
+        /* Page Header */
+
+        .hero {
+            background:
+                linear-gradient(
+                    90deg,
+                    #080d0d,
+                    #080d0d80
+                ),
+                url("../assets/smash.png");
+
+            background-size: cover;
+            background-position: center 35%;
+            padding: 85px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .section-label {
+            font-size: 13px;
+            color: var(--primary);
+            font-weight: 700;
+            letter-spacing: 2px;
+            margin-bottom: 18px;
+        }
+
+        h1, h2 {
+            font-family: "Barlow Condensed", sans-serif;
+            font-style: italic;
+            text-transform: uppercase;
+        }
+
+        .hero h1 {
+            font-size: clamp(48px, 7vw, 90px);
+            line-height: 1;
+            margin-bottom: 20px;
+        }
+
+        .hero p {
+            color: var(--secondary);
+            max-width: 590px;
+            line-height: 1.7;
+            font-size: 17px;
+        }
+
+        /* Main Layout */
+
+        .main {
+            padding: 65px 0;
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            align-items: start;
+            gap: 45px;
+        }
+
+        /* Benefits */
+
+        .benefits h2 {
+            font-size: 42px;
+            margin-bottom: 20px;
+        }
+
+        .benefit {
+            display: flex;
+            align-items: flex-start;
+            gap: 16px;
+            padding: 24px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .benefit-icon {
+            width: 46px;
+            height: 46px;
+            flex-shrink: 0;
+            display: grid;
+            place-items: center;
+            border-radius: 10px;
+            background: #acff4212;
+            color: var(--primary);
+            font-size: 20px;
+        }
+
+        .benefit h3 {
+            font-size: 16px;
+            margin-bottom: 8px;
+        }
+
+        .benefit p {
+            color: var(--secondary);
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .contact-box {
+            margin-top: 30px;
+            padding: 20px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+        }
+
+        .contact-box p {
+            font-size: 14px;
+            color: var(--secondary);
+            line-height: 1.7;
+            margin-top: 10px;
+            overflow-wrap: anywhere;
+        }
+
+        /* Form */
+
+        .form-card {
+            padding: 35px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+        }
+
+        .form-title {
+            font-size: 36px;
+            margin-bottom: 10px;
+        }
+
+        .form-description {
+            color: var(--secondary);
+            font-size: 14px;
+            line-height: 1.6;
+            margin-bottom: 30px;
+        }
+
+        .form-section {
+            padding-bottom: 28px;
+            margin-bottom: 28px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .form-section-title {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 19px;
+            margin-bottom: 25px;
+        }
+
+        .form-section-title i {
+            color: var(--primary);
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 22px;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+            min-width: 0;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        label {
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .required {
+            color: var(--primary);
+            margin-left: 3px;
+        }
+
+        input, select, textarea {
+            width: 100%;
+            background: #0b1110;
+            color: white;
+            border: 1px solid #34413c;
+            border-radius: 8px;
+            padding: 14px;
+            font-family: inherit;
+            font-size: 14px;
+            outline: none;
+            transition: 0.2s;
+            color-scheme: dark;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px #acff4210;
+        }
+
+        input::placeholder, textarea::placeholder {
+            color: #77847f;
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 100px;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: var(--secondary);
+            line-height: 1.5;
+        }
+
+        .agreement {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            margin-bottom: 25px;
+        }
+
+        .agreement input {
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+            accent-color: var(--primary);
+            margin-top: 3px;
+        }
+
+        .agreement label {
+            color: var(--secondary);
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .submit-btn {
+            background: var(--primary);
+            color: #081007;
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: 700;
+            width: 100%;
+            min-height: 53px;
+            border: none;
+            border-radius: 9px;
+            cursor: pointer;
+            transition: 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .submit-btn:hover {
+            background: #c4ff85;
+        }
+
+        .submit-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .message {
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 18px;
+            line-height: 1.6;
+            font-size: 14px;
+        }
+
+        .success {
+            background: #acff4212;
+            border: 1px solid #acff4260;
+            color: var(--primary);
+        }
+
+        .error {
+            background: #ff646412;
+            border: 1px solid #ff646460;
+            color: #ff9999;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        /* Footer */
+
+        footer {
+            padding: 28px 0;
+            border-top: 1px solid var(--border);
+            color: var(--secondary);
+            text-align: center;
+            font-size: 13px;
+        }
+
+        /* Responsive */
+
+        @media (max-width: 900px) {
+            .main {
+                grid-template-columns: 1fr;
+            }
+
+            .benefits {
+                order: 2;
+            }
+
+            .form-card {
+                order: 1;
+            }
+        }
+
+        @media (max-width: 580px) {
+            nav {
+                min-height: 65px;
+            }
+
+            .logo {
+                font-size: 23px;
+            }
+
+            .logo img {
+                width: 30px;
+            }
+
+            .back-btn {
+                padding: 10px 12px;
+                font-size: 12px;
+            }
+
+            .hero {
+                padding: 55px 0;
+            }
+
+            .main {
+                padding: 30px 0;
+                gap: 30px;
+            }
+
+            .form-card {
+                padding: 22px 18px;
+            }
+
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <nav class="container">
+
+        <a href="index.html" class="logo">
+                <img src="/assets/mark.png" alt="ShuttleX">
+            <span>Shuttle<span class="green">X</span></span>
+        </a>
+
+        <a href="index.html" class="back-btn">
+            <i class="fa-solid fa-arrow-left"></i>
+            Back to Home
+        </a>
+
+    </nav>
+</header>
+
+<!-- Hero Section -->
+
+<section class="hero">
+
+    <div class="container">
+
+        <div class="section-label">
+            /// SHUTTLEX CLUB COMMUNITY
+        </div>
+
+        <h1>
+            BRING YOUR CLUB<br>
+            <span class="green">INTO THE GAME.</span>
+        </h1>
+
+        <p>
+            Join the ShuttleX badminton community and give your
+            players a platform to compete, track their performance
+            and climb the rankings.
+        </p>
+
+    </div>
+
+</section>
+
+<main class="container main">
+
+    <!-- Club Benefits -->
+
+    <aside class="benefits">
+
+        <h2>WHY JOIN <span class="green">SHUTTLEX?</span></h2>
+
+        <div class="benefit">
+
+            <div class="benefit-icon">
+                <i class="fa-solid fa-users"></i>
+            </div>
+
+            <div>
+                <h3>Player Management</h3>
+                <p>Manage player registrations, approvals and club memberships.</p>
+            </div>
+
+        </div>
+
+        <div class="benefit">
+
+            <div class="benefit-icon">
+                <i class="fa-solid fa-trophy"></i>
+            </div>
+
+            <div>
+                <h3>Club Leaderboard</h3>
+                <p>Create a competitive environment with dedicated club rankings.</p>
+            </div>
+
+        </div>
+
+        <div class="benefit">
+
+            <div class="benefit-icon">
+                <i class="fa-solid fa-calendar-days"></i>
+            </div>
+
+            <div>
+                <h3>Match Management</h3>
+                <p>Schedule and manage singles and doubles matches.</p>
+            </div>
+
+        </div>
+
+        <div class="benefit">
+
+            <div class="benefit-icon">
+                <i class="fa-solid fa-tower-broadcast"></i>
+            </div>
+
+            <div>
+                <h3>Live Scoring</h3>
+                <p>Assign referees and let players follow live match scores.</p>
+            </div>
+
+        </div>
+
+        <div class="benefit">
+
+            <div class="benefit-icon">
+                <i class="fa-solid fa-chart-line"></i>
+            </div>
+
+            <div>
+                <h3>Performance Tracking</h3>
+                <p>Help players monitor their ratings, wins, losses and match history.</p>
+            </div>
+
+        </div>
+
+        <div class="contact-box">
+
+            <strong>Need help?</strong>
+
+            <p>
+                Contact the ShuttleX team at
+                <a class="green" href="mailto:contact.shuttlex@gmail.com">
+                    contact.shuttlex@gmail.com
+                </a>
+            </p>
+
+        </div>
+
+    </aside>
+
+    <!-- Registration Request Form -->
+
+    <section class="form-card">
+
+        <h2 class="form-title">
+            CLUB MEMBERSHIP <span class="green">REQUEST</span>
+        </h2>
+
+        <p class="form-description">
+            Complete the form below. The ShuttleX team will review your
+            request and contact you regarding club onboarding.
+            Fields marked * are required.
+        </p>
+
+        <form id="clubRequestForm">
+
+            <!-- Club Details -->
+
+            <div class="form-section">
+
+                <h3 class="form-section-title">
+                    <i class="fa-solid fa-building"></i>
+                    Club Details
+                </h3>
+
+                <div class="form-grid">
+
+                    <div class="field full-width">
+
+                        <label for="clubName">
+                            Club Name <span class="required">*</span>
+                        </label>
+
+                        <input type="text"
+                               id="clubName"
+                               name="clubName"
+                               placeholder="Enter your club name"
+                               maxlength="150"
+                               required>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="clubType">
+                            Club Type <span class="required">*</span>
+                        </label>
+
+                        <select id="clubType" name="clubType" required>
+                            <option value="">Select club type</option>
+                            <option value="BADMINTON_CLUB">Badminton Club</option>
+                            <option value="ACADEMY">Badminton Academy</option>
+                            <option value="STADIUM">Sports Stadium</option>
+                            <option value="INSTITUTION">Educational Institution</option>
+                            <option value="PRIVATE_COURT">Private Badminton Court</option>
+                            <option value="OTHER">Other</option>
+                        </select>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="clubEmail">Club Email</label>
+
+                        <input type="email"
+                               id="clubEmail"
+                               name="clubEmail"
+                               placeholder="club@example.com">
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="courtCount">
+                            Number of Courts <span class="required">*</span>
+                        </label>
+
+                        <input type="number"
+                               id="courtCount"
+                               name="courtCount"
+                               min="1"
+                               step="1"
+                               placeholder="e.g. 4"
+                               required>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="playerCount">
+                            Approximate Number of Players
+                            <span class="required">*</span>
+                        </label>
+
+                        <input type="number"
+                               id="playerCount"
+                               name="playerCount"
+                               min="0"
+                               step="1"
+                               placeholder="e.g. 50"
+                               required>
+
+                    </div>
+
+                    <div class="field full-width">
+
+                        <label for="description">About Your Club</label>
+
+                        <textarea id="description"
+                                  name="description"
+                                  maxlength="1000"
+                                  placeholder="Tell us about your badminton club"></textarea>
+
+                    </div>
+
+                    <div class="field full-width">
+
+                        <label for="website">Website or Social Media Link</label>
+
+                        <input type="url"
+                               id="website"
+                               name="website"
+                               placeholder="https://">
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- Club Location -->
+
+            <div class="form-section">
+
+                <h3 class="form-section-title">
+                    <i class="fa-solid fa-location-dot"></i>
+                    Club Location
+                </h3>
+
+                <div class="form-grid">
+
+                    <div class="field full-width">
+
+                        <label for="address">
+                            Full Address <span class="required">*</span>
+                        </label>
+
+                        <textarea id="address"
+                                  name="address"
+                                  placeholder="Building, street name and locality"
+                                  required></textarea>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="city">
+                            City <span class="required">*</span>
+                        </label>
+
+                        <input type="text"
+                               id="city"
+                               name="city"
+                               placeholder="Enter city"
+                               required>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="state">
+                            State <span class="required">*</span>
+                        </label>
+
+                        <input type="text"
+                               id="state"
+                               name="state"
+                               placeholder="Enter state"
+                               required>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="postalCode">
+                            PIN / Postal Code <span class="required">*</span>
+                        </label>
+
+                        <input type="text"
+                               id="postalCode"
+                               name="postalCode"
+                               maxlength="12"
+                               placeholder="Enter postal code"
+                               required>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="country">
+                            Country <span class="required">*</span>
+                        </label>
+
+                        <input type="text"
+                               id="country"
+                               name="country"
+                               value="India"
+                               required>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- Club Admin Details -->
+
+            <div class="form-section">
+
+                <h3 class="form-section-title">
+                    <i class="fa-solid fa-user-shield"></i>
+                    Club Administrator Details
+                </h3>
+
+                <div class="form-grid">
+
+                    <div class="field full-width">
+
+                        <label for="adminName">
+                            Full Name <span class="required">*</span>
+                        </label>
+
+                        <input type="text"
+                               id="adminName"
+                               name="adminName"
+                               placeholder="Enter administrator name"
+                               required>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="adminEmail">
+                            Email Address <span class="required">*</span>
+                        </label>
+
+                        <input type="email"
+                               id="adminEmail"
+                               name="adminEmail"
+                               placeholder="admin@example.com"
+                               required>
+
+                        <small class="hint">
+                            Used for onboarding and account communication.
+                        </small>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label for="adminPhone">
+                            Phone Number <span class="required">*</span>
+                        </label>
+
+                        <input type="tel"
+                               id="adminPhone"
+                               name="adminPhone"
+                               placeholder="+91 9876543210"
+                               pattern="[+0-9() -]{7,18}"
+                               required>
+
+                    </div>
+
+                    <div class="field full-width">
+
+                        <label for="designation">
+                            Designation <span class="required">*</span>
+                        </label>
+
+                        <select id="designation"
+                                name="designation"
+                                required>
+
+                            <option value="">Select designation</option>
+                            <option value="OWNER">Club Owner</option>
+                            <option value="MANAGER">Club Manager</option>
+                            <option value="ADMINISTRATOR">Administrator</option>
+                            <option value="COACH">Coach</option>
+                            <option value="SECRETARY">Secretary</option>
+                            <option value="OTHER">Other</option>
+
+                        </select>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- Additional Information -->
+
+            <div class="form-section">
+
+                <h3 class="form-section-title">
+                    <i class="fa-solid fa-circle-info"></i>
+                    Additional Information
+                </h3>
+
+                <div class="field">
+
+                    <label for="message">
+                        Why would you like to join ShuttleX?
+                    </label>
+
+                    <textarea id="message"
+                              name="message"
+                              maxlength="1000"
+                              placeholder="Tell us about your requirements or expectations"></textarea>
+
+                </div>
+
+            </div>
+
+            <!-- Confirmation -->
+
+            <div class="agreement">
+
+                <input type="checkbox"
+                       id="agreement"
+                       name="agreement"
+                       required>
+
+                <label for="agreement">
+                    I confirm that I am authorized to represent this club,
+                    the information provided is accurate, and I agree
+                    to be contacted by ShuttleX regarding this request.
+                </label>
+
+            </div>
+
+            <button type="submit"
+                    class="submit-btn"
+                    id="submitBtn">
+
+                <i class="fa-solid fa-paper-plane"></i>
+                Submit Club Request
+
+            </button>
+
+            <div id="formMessage"
+                 class="message"
+                 role="status"
+                 aria-live="polite"
+                 hidden>
+            </div>
+
+        </form>
+
+    </section>
+
+</main>
+
+<footer>
+    <div class="container">
+        © 2026 ShuttleX. All rights reserved.
+    </div>
+</footer>
+
+<script>
+
+    // Implement this endpoint in your Node.js backend.
+    const API_URL =
+        "https://badminton-backend-47ut.onrender.com/api/club-requests";
+
+    const form = document.getElementById("clubRequestForm");
+    const submitBtn = document.getElementById("submitBtn");
+    const formMessage = document.getElementById("formMessage");
+
+    form.addEventListener("submit", async (event) => {
+
+        event.preventDefault();
+
+        const formData = new FormData(form);
+
+        const requestData = {
+
+            clubName: formData.get("clubName").trim(),
+            clubType: formData.get("clubType"),
+            clubEmail: formData.get("clubEmail").trim(),
+            courtCount: Number(formData.get("courtCount")),
+            playerCount: Number(formData.get("playerCount")),
+            description: formData.get("description").trim(),
+            website: formData.get("website").trim(),
+
+            address: formData.get("address").trim(),
+            city: formData.get("city").trim(),
+            state: formData.get("state").trim(),
+            postalCode: formData.get("postalCode").trim(),
+            country: formData.get("country").trim(),
+
+            adminName: formData.get("adminName").trim(),
+            adminEmail: formData.get("adminEmail").trim(),
+            adminPhone: formData.get("adminPhone").trim(),
+            designation: formData.get("designation"),
+
+            message: formData.get("message").trim(),
+            agreement: formData.has("agreement")
+
+        };
+
+        formMessage.hidden = true;
+        submitBtn.disabled = true;
+
+        submitBtn.innerHTML = `
+            <i class="fa-solid fa-spinner fa-spin"></i>
+            Submitting Request...
+        `;
+
+        try {
+
+            const response = await fetch(API_URL, {
+
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify(requestData)
+
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || data.success !== true) {
+
+                throw new Error(
+                    data.message || "Unable to submit club request."
+                );
+
+            }
+
+            formMessage.className = "message success";
+
+            formMessage.textContent =
+                "Your club request has been submitted successfully. Our team will contact you after reviewing your application.";
+
+            formMessage.hidden = false;
+
+            form.reset();
+
+        } catch (error) {
+
+            formMessage.className = "message error";
+
+            formMessage.textContent =
+                error.message || "Something went wrong. Please try again.";
+
+            formMessage.hidden = false;
+
+        } finally {
+
+            submitBtn.disabled = false;
+
+            submitBtn.innerHTML = `
+                <i class="fa-solid fa-paper-plane"></i>
+                Submit Club Request
+            `;
+
+        }
+
+    });
+
+</script>
+
+</body>
+</html>
