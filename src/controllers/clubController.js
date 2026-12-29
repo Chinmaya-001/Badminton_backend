@@ -13,6 +13,7 @@ const getAllClubs = async (req, res) => {
                 address,
                 city,
                 status,
+                total_active_players,
                 created_at,
                 updated_at
              FROM public.clubs
@@ -30,6 +31,7 @@ const getAllClubs = async (req, res) => {
                 address: club.address,
                 city: club.city,
                 status: club.status,
+                totalActivePlayers: club.total_active_players,
                 createdAt: club.created_at,
                 updatedAt: club.updated_at
             }))
