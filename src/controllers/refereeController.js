@@ -8,6 +8,10 @@ const {
     calculateRatingChange
 } = require("../utils/elo");
 
+const {
+    getPhotoSignedUrl
+} = require("../config/supabase");
+
 
 const getRefereeProfile = async (req, res) => {
     try {
@@ -658,6 +662,9 @@ const updateScore = async (req, res) => {
         client.release();
     }
 };
+
+
+
 const getMyMatches = async (req, res) => {
     try {
 
