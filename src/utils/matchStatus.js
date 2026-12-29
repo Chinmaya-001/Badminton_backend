@@ -1,9 +1,11 @@
 const pool = require("../config/database");
 
 const cancelExpiredMatches = async () => {
-    try {
+    let singlesResult = { rows: [] };
+    let doublesResult = { rows: [] };
 
-        const singlesResult = await pool.query(
+    try {
+        singlesResult = await pool.query(
             `UPDATE matches
              SET
                 status = 'CANCELLED',
@@ -14,8 +16,12 @@ const cancelExpiredMatches = async () => {
                     CURRENT_TIMESTAMP - INTERVAL '15 minutes'
              RETURNING id`
         );
+    } catch (error) {
+        console.error("Cancel expired singles matches error:", error);
+    }
 
-        const doublesResult = await pool.query(
+    try {
+        doublesResult = await pool.query(
             `UPDATE doubles_matches
              SET status = 'CANCELLED'
              WHERE
@@ -24,27 +30,20 @@ const cancelExpiredMatches = async () => {
                     CURRENT_TIMESTAMP - INTERVAL '15 minutes'
              RETURNING id`
         );
-
-        const cancelledCount =
-            singlesResult.rows.length + doublesResult.rows.length;
-
-        if (cancelledCount > 0) {
-            console.log(
-                `Automatically cancelled ${cancelledCount} expired match(es)`
-            );
-        }
-
-        return [...singlesResult.rows, ...doublesResult.rows];
-
     } catch (error) {
-
-        console.error(
-            "Cancel expired matches error:",
-            error
-        );
-
-        throw error;
+        console.error("Cancel expired doubles matches error:", error);
     }
+
+    const cancelledCount =
+        singlesResult.rows.length + doublesResult.rows.length;
+
+    if (cancelledCount > 0) {
+        console.log(
+            `Automatically cancelled ${cancelledCount} expired match(es)`
+        );
+    }
+
+    return [...singlesResult.rows, ...doublesResult.rows];
 };
 
 module.exports = {
