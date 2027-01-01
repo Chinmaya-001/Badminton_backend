@@ -6,9 +6,11 @@ const {
     startMatch,
     startDoublesMatch,
     updateScore,
+    undoSinglesScore,
     getMyMatches,
     getMyDoublesMatches,
     updateDoublesScore,
+    undoDoublesScore,
     updateRefereeAvailability
 } = require("../controllers/refereeController");
 
@@ -48,9 +50,13 @@ router.post("/matches/:matchId/start", startMatch);
 
 router.post("/matches/:matchId/score", updateScore);
 
+router.post("/matches/:matchId/score", updateScore);
+
 router.get("/matches/doubles", getMyDoublesMatches);
 
 router.post("/matches/doubles/:matchId/score", updateDoublesScore);
+
+router.post("/matches/doubles/:matchId/undo", undoDoublesScore);
 
 router.post("/matches/doubles/:matchId/start", startDoublesMatch);
 

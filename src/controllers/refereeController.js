@@ -803,15 +803,42 @@ const updateScore = async (req, res) => {
             });
         }
 
-        // ---------------------------------------
-        // ADD EXACTLY ONE POINT
-        // ---------------------------------------
+       // ---------------------------------------
+// SAVE POINT HISTORY BEFORE ADDING POINT
+// ---------------------------------------
 
-        if (winner === "PLAYER1") {
-            player1Score++;
-        } else {
-            player2Score++;
-        }
+await client.query(
+    `INSERT INTO public.match_point_history
+    (
+        match_id,
+        club_id,
+        referee_id,
+        set_number,
+        previous_score1,
+        previous_score2,
+        point_winner
+    )
+    VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+        matchId,
+        clubId,
+        refereeId,
+        currentSet,
+        player1Score,
+        player2Score,
+        winner
+    ]
+);
+
+// ---------------------------------------
+// ADD EXACTLY ONE POINT
+// ---------------------------------------
+
+if (winner === "PLAYER1") {
+    player1Score++;
+} else {
+    player2Score++;
+}
 
         if (player1Score > 30 || player2Score > 30) {
 
@@ -1552,15 +1579,42 @@ const updateDoublesScore = async (req, res) => {
             });
         }
 
-        // ---------------------------------------
-        // ADD EXACTLY ONE POINT
-        // ---------------------------------------
+      // ---------------------------------------
+// SAVE DOUBLES POINT HISTORY
+// ---------------------------------------
 
-        if (winner === "TEAM1") {
-            team1Score++;
-        } else {
-            team2Score++;
-        }
+await client.query(
+    `INSERT INTO public.match_point_history
+    (
+        doubles_match_id,
+        club_id,
+        referee_id,
+        set_number,
+        previous_score1,
+        previous_score2,
+        point_winner
+    )
+    VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+        matchId,
+        clubId,
+        refereeId,
+        currentSet,
+        team1Score,
+        team2Score,
+        winner
+    ]
+);
+
+// ---------------------------------------
+// ADD EXACTLY ONE POINT
+// ---------------------------------------
+
+if (winner === "TEAM1") {
+    team1Score++;
+} else {
+    team2Score++;
+}
 
         if (team1Score > 30 || team2Score > 30) {
 
@@ -2771,14 +2825,843 @@ const getMyDoublesMatches = async (req, res) => {
     }
 };
 
+const undoSinglesScore = async (req, res) => {
+    let client;
+
+    try {
+        const { matchId } = req.params;
+        const refereeId = req.user.id;
+        const clubId = req.user.clubId;
+
+        // ---------------------------------------
+        // VALIDATE CLUB ACCESS
+        // ---------------------------------------
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE MATCH ID
+        // ---------------------------------------
+
+        if (
+            !/^[1-9]\d{0,18}$/.test(matchId) ||
+            BigInt(matchId) > 9223372036854775807n
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid match ID"
+            });
+        }
+
+        client = await pool.connect();
+
+        await client.query("BEGIN");
+
+        // ---------------------------------------
+        // GET AND LOCK MATCH
+        // ---------------------------------------
+
+        const matchResult = await client.query(
+            `SELECT
+                id,
+                club_id,
+                referee_id,
+                status,
+                current_set,
+                current_player1_score,
+                current_player2_score,
+                rating_processed_at
+             FROM public.matches
+             WHERE id = $1
+             AND club_id = $2
+             FOR UPDATE`,
+            [matchId, clubId]
+        );
+
+        if (matchResult.rows.length === 0) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(404).json({
+                success: false,
+                message: "Match not found"
+            });
+        }
+
+        const match = matchResult.rows[0];
+
+        // ---------------------------------------
+        // VALIDATE ASSIGNED REFEREE
+        // ---------------------------------------
+
+        if (
+            String(match.referee_id) !== String(refereeId)
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(403).json({
+                success: false,
+                message: "You are not the assigned referee"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE MATCH STATUS
+        // ---------------------------------------
+
+        if (
+            match.status === "COMPLETED" ||
+            match.rating_processed_at !== null
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Cannot undo score after match completion"
+            });
+        }
+
+        if (match.status !== "LIVE") {
+
+            await client.query("ROLLBACK");
+
+            return res.status(400).json({
+                success: false,
+                message: "Match is not live"
+            });
+        }
+
+        // ---------------------------------------
+        // GET LAST ACTIVE POINT
+        // ---------------------------------------
+
+        const historyResult = await client.query(
+            `SELECT
+                id,
+                set_number,
+                previous_score1,
+                previous_score2,
+                point_winner
+             FROM public.match_point_history
+             WHERE match_id = $1
+             AND club_id = $2
+             AND is_undone = FALSE
+             ORDER BY id DESC
+             LIMIT 1
+             FOR UPDATE`,
+            [matchId, clubId]
+        );
+
+        if (historyResult.rows.length === 0) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "No recorded point available to undo"
+            });
+        }
+
+        const lastPoint = historyResult.rows[0];
+
+        const previousSet = Number(
+            lastPoint.set_number
+        );
+
+        const previousPlayer1Score = Number(
+            lastPoint.previous_score1
+        );
+
+        const previousPlayer2Score = Number(
+            lastPoint.previous_score2
+        );
+
+        const currentSet = Number(
+            match.current_set
+        );
+
+        const currentPlayer1Score = Number(
+            match.current_player1_score
+        );
+
+        const currentPlayer2Score = Number(
+            match.current_player2_score
+        );
+
+        // ---------------------------------------
+        // RECONSTRUCT LAST AWARDED POINT
+        // ---------------------------------------
+
+        const expectedPlayer1Score =
+            previousPlayer1Score +
+            (lastPoint.point_winner === "PLAYER1" ? 1 : 0);
+
+        const expectedPlayer2Score =
+            previousPlayer2Score +
+            (lastPoint.point_winner === "PLAYER2" ? 1 : 0);
+
+        const maxScore = Math.max(
+            expectedPlayer1Score,
+            expectedPlayer2Score
+        );
+
+        const scoreDifference = Math.abs(
+            expectedPlayer1Score -
+            expectedPlayer2Score
+        );
+
+        const pointCompletedSet =
+            (maxScore >= 21 && scoreDifference >= 2) ||
+            maxScore === 30;
+
+        let setReopened = false;
+
+        // ---------------------------------------
+        // UNDO POINT IN CURRENT SET
+        // ---------------------------------------
+
+        if (previousSet === currentSet) {
+
+            if (
+                pointCompletedSet ||
+                currentPlayer1Score !== expectedPlayer1Score ||
+                currentPlayer2Score !== expectedPlayer2Score
+            ) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Point history does not match current score"
+                });
+            }
+
+        }
+
+        // ---------------------------------------
+        // UNDO POINT FROM PREVIOUS SET
+        // ---------------------------------------
+
+        else if (
+            previousSet === currentSet - 1 &&
+            currentPlayer1Score === 0 &&
+            currentPlayer2Score === 0 &&
+            pointCompletedSet
+        ) {
+
+            // Verify completed set before deleting
+
+            const completedSetResult = await client.query(
+                `SELECT
+                    player1_score,
+                    player2_score
+                 FROM public.match_sets
+                 WHERE match_id = $1
+                 AND set_number = $2
+                 FOR UPDATE`,
+                [matchId, previousSet]
+            );
+
+            if (
+                completedSetResult.rows.length !== 1 ||
+                Number(
+                    completedSetResult.rows[0].player1_score
+                ) !== expectedPlayer1Score ||
+                Number(
+                    completedSetResult.rows[0].player2_score
+                ) !== expectedPlayer2Score
+            ) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Completed set does not match point history"
+                });
+            }
+
+            // Remove completed set record
+
+            await client.query(
+                `DELETE FROM public.match_sets
+                 WHERE match_id = $1
+                 AND set_number = $2`,
+                [matchId, previousSet]
+            );
+
+            setReopened = true;
+
+        } else {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Cannot safely undo this point"
+            });
+        }
+
+        // ---------------------------------------
+        // RESTORE PREVIOUS SCORE
+        // ---------------------------------------
+
+        await client.query(
+            `UPDATE public.matches
+             SET
+                current_set = $1,
+                current_player1_score = $2,
+                current_player2_score = $3
+             WHERE id = $4
+             AND club_id = $5`,
+            [
+                previousSet,
+                previousPlayer1Score,
+                previousPlayer2Score,
+                matchId,
+                clubId
+            ]
+        );
+
+        // ---------------------------------------
+        // MARK POINT AS UNDONE
+        // ---------------------------------------
+
+        await client.query(
+            `UPDATE public.match_point_history
+             SET
+                is_undone = TRUE,
+                undone_at = CURRENT_TIMESTAMP
+             WHERE id = $1
+             AND is_undone = FALSE`,
+            [lastPoint.id]
+        );
+
+        // ---------------------------------------
+        // RECALCULATE MATCH SET SCORE
+        // ---------------------------------------
+
+        const setResults = await client.query(
+            `SELECT
+                COUNT(*) FILTER (
+                    WHERE player1_score > player2_score
+                ) AS player1_sets,
+
+                COUNT(*) FILTER (
+                    WHERE player2_score > player1_score
+                ) AS player2_sets
+
+             FROM public.match_sets
+             WHERE match_id = $1`,
+            [matchId]
+        );
+
+        const player1Sets = Number(
+            setResults.rows[0].player1_sets
+        );
+
+        const player2Sets = Number(
+            setResults.rows[0].player2_sets
+        );
+
+        await client.query("COMMIT");
+
+        // ---------------------------------------
+        // RETURN UPDATED SCORE
+        // ---------------------------------------
+
+        return res.status(200).json({
+            success: true,
+
+            message: setReopened
+                ? "Last point undone and previous set reopened"
+                : "Last point undone successfully",
+
+            matchId: match.id,
+
+            undonePoint: lastPoint.point_winner,
+
+            setReopened,
+
+            score: {
+                set: previousSet,
+                player1Score: previousPlayer1Score,
+                player2Score: previousPlayer2Score
+            },
+
+            matchScore: {
+                player1Sets,
+                player2Sets
+            }
+        });
+
+    } catch (error) {
+
+        if (client) {
+            try {
+
+                await client.query("ROLLBACK");
+
+            } catch (rollbackError) {
+
+                console.error(
+                    "Undo score rollback error:",
+                    rollbackError
+                );
+            }
+        }
+
+        console.error(
+            "Undo singles score error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to undo score"
+        });
+
+    } finally {
+
+        if (client) {
+            client.release();
+        }
+    }
+};
+
+const undoDoublesScore = async (req, res) => {
+    let client;
+
+    try {
+        const { matchId } = req.params;
+        const refereeId = req.user.id;
+        const clubId = req.user.clubId;
+
+        // ---------------------------------------
+        // VALIDATE CLUB ACCESS
+        // ---------------------------------------
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE MATCH ID
+        // ---------------------------------------
+
+        if (
+            !/^[1-9]\d{0,9}$/.test(matchId) ||
+            Number(matchId) > 2147483647
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid match ID"
+            });
+        }
+
+        client = await pool.connect();
+
+        await client.query("BEGIN");
+
+        // ---------------------------------------
+        // GET AND LOCK DOUBLES MATCH
+        // ---------------------------------------
+
+        const matchResult = await client.query(
+            `SELECT
+                id,
+                club_id,
+                referee_id,
+                status,
+                current_set,
+                current_team1_score,
+                current_team2_score,
+                rating_processed_at
+             FROM public.doubles_matches
+             WHERE id = $1
+             AND club_id = $2
+             FOR UPDATE`,
+            [matchId, clubId]
+        );
+
+        if (matchResult.rows.length === 0) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(404).json({
+                success: false,
+                message: "Doubles match not found"
+            });
+        }
+
+        const match = matchResult.rows[0];
+
+        // ---------------------------------------
+        // VALIDATE ASSIGNED REFEREE
+        // ---------------------------------------
+
+        if (
+            String(match.referee_id) !== String(refereeId)
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(403).json({
+                success: false,
+                message: "You are not the assigned referee"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE MATCH STATUS
+        // ---------------------------------------
+
+        if (
+            match.status === "COMPLETED" ||
+            match.rating_processed_at !== null
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Cannot undo score after match completion"
+            });
+        }
+
+        if (match.status !== "LIVE") {
+
+            await client.query("ROLLBACK");
+
+            return res.status(400).json({
+                success: false,
+                message: "Match is not live"
+            });
+        }
+
+        // ---------------------------------------
+        // GET LAST ACTIVE POINT
+        // ---------------------------------------
+
+        const historyResult = await client.query(
+            `SELECT
+                id,
+                set_number,
+                previous_score1,
+                previous_score2,
+                point_winner
+             FROM public.match_point_history
+             WHERE doubles_match_id = $1
+             AND club_id = $2
+             AND is_undone = FALSE
+             ORDER BY id DESC
+             LIMIT 1
+             FOR UPDATE`,
+            [matchId, clubId]
+        );
+
+        if (historyResult.rows.length === 0) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "No recorded point available to undo"
+            });
+        }
+
+        const lastPoint = historyResult.rows[0];
+
+        // ---------------------------------------
+        // GET PREVIOUS AND CURRENT SCORES
+        // ---------------------------------------
+
+        const previousSet = Number(
+            lastPoint.set_number
+        );
+
+        const previousTeam1Score = Number(
+            lastPoint.previous_score1
+        );
+
+        const previousTeam2Score = Number(
+            lastPoint.previous_score2
+        );
+
+        const currentSet = Number(
+            match.current_set
+        );
+
+        const currentTeam1Score = Number(
+            match.current_team1_score
+        );
+
+        const currentTeam2Score = Number(
+            match.current_team2_score
+        );
+
+        // ---------------------------------------
+        // RECONSTRUCT LAST AWARDED POINT
+        // ---------------------------------------
+
+        const expectedTeam1Score =
+            previousTeam1Score +
+            (lastPoint.point_winner === "TEAM1" ? 1 : 0);
+
+        const expectedTeam2Score =
+            previousTeam2Score +
+            (lastPoint.point_winner === "TEAM2" ? 1 : 0);
+
+        const maxScore = Math.max(
+            expectedTeam1Score,
+            expectedTeam2Score
+        );
+
+        const scoreDifference = Math.abs(
+            expectedTeam1Score -
+            expectedTeam2Score
+        );
+
+        const pointCompletedSet =
+            (maxScore >= 21 && scoreDifference >= 2) ||
+            maxScore === 30;
+
+        let setReopened = false;
+
+        // ---------------------------------------
+        // UNDO POINT IN CURRENT SET
+        // ---------------------------------------
+
+        if (previousSet === currentSet) {
+
+            if (
+                pointCompletedSet ||
+                currentTeam1Score !== expectedTeam1Score ||
+                currentTeam2Score !== expectedTeam2Score
+            ) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Point history does not match current score"
+                });
+            }
+
+        }
+
+        // ---------------------------------------
+        // UNDO POINT FROM PREVIOUS SET
+        // ---------------------------------------
+
+        else if (
+            previousSet === currentSet - 1 &&
+            currentTeam1Score === 0 &&
+            currentTeam2Score === 0 &&
+            pointCompletedSet
+        ) {
+
+            // Verify completed set
+
+            const completedSetResult = await client.query(
+                `SELECT
+                    team1_score,
+                    team2_score
+                 FROM public.doubles_match_sets
+                 WHERE doubles_match_id = $1
+                 AND set_number = $2
+                 FOR UPDATE`,
+                [matchId, previousSet]
+            );
+
+            if (
+                completedSetResult.rows.length !== 1 ||
+                Number(
+                    completedSetResult.rows[0].team1_score
+                ) !== expectedTeam1Score ||
+                Number(
+                    completedSetResult.rows[0].team2_score
+                ) !== expectedTeam2Score
+            ) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Completed set does not match point history"
+                });
+            }
+
+            // Remove completed set record
+
+            await client.query(
+                `DELETE FROM public.doubles_match_sets
+                 WHERE doubles_match_id = $1
+                 AND set_number = $2`,
+                [matchId, previousSet]
+            );
+
+            setReopened = true;
+
+        } else {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Cannot safely undo this point"
+            });
+        }
+
+        // ---------------------------------------
+        // RESTORE PREVIOUS SCORE
+        // ---------------------------------------
+
+        await client.query(
+            `UPDATE public.doubles_matches
+             SET
+                current_set = $1,
+                current_team1_score = $2,
+                current_team2_score = $3
+             WHERE id = $4
+             AND club_id = $5`,
+            [
+                previousSet,
+                previousTeam1Score,
+                previousTeam2Score,
+                matchId,
+                clubId
+            ]
+        );
+
+        // ---------------------------------------
+        // MARK POINT AS UNDONE
+        // ---------------------------------------
+
+        await client.query(
+            `UPDATE public.match_point_history
+             SET
+                is_undone = TRUE,
+                undone_at = CURRENT_TIMESTAMP
+             WHERE id = $1
+             AND is_undone = FALSE`,
+            [lastPoint.id]
+        );
+
+        // ---------------------------------------
+        // RECALCULATE MATCH SET SCORE
+        // ---------------------------------------
+
+        const setResults = await client.query(
+            `SELECT
+                COUNT(*) FILTER (
+                    WHERE team1_score > team2_score
+                ) AS team1_sets,
+
+                COUNT(*) FILTER (
+                    WHERE team2_score > team1_score
+                ) AS team2_sets
+
+             FROM public.doubles_match_sets
+             WHERE doubles_match_id = $1`,
+            [matchId]
+        );
+
+        const team1Sets = Number(
+            setResults.rows[0].team1_sets
+        );
+
+        const team2Sets = Number(
+            setResults.rows[0].team2_sets
+        );
+
+        await client.query("COMMIT");
+
+        // ---------------------------------------
+        // RETURN UPDATED SCORE
+        // ---------------------------------------
+
+        return res.status(200).json({
+            success: true,
+
+            message: setReopened
+                ? "Last point undone and previous set reopened"
+                : "Last point undone successfully",
+
+            matchId: match.id,
+
+            undonePoint: lastPoint.point_winner,
+
+            setReopened,
+
+            score: {
+                set: previousSet,
+                team1Score: previousTeam1Score,
+                team2Score: previousTeam2Score
+            },
+
+            matchScore: {
+                team1Sets,
+                team2Sets
+            }
+        });
+
+    } catch (error) {
+
+        if (client) {
+            try {
+
+                await client.query("ROLLBACK");
+
+            } catch (rollbackError) {
+
+                console.error(
+                    "Undo doubles score rollback error:",
+                    rollbackError
+                );
+            }
+        }
+
+        console.error(
+            "Undo doubles score error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to undo doubles score"
+        });
+
+    } finally {
+
+        if (client) {
+            client.release();
+        }
+    }
+};
+
 module.exports = {
     getRefereeDashboard,
     getRefereeProfile,
-    startMatch,
-    startDoublesMatch,
-    updateScore,
+
     getMyMatches,
+    startMatch,
+    updateScore,
+    undoSinglesScore,
+
     getMyDoublesMatches,
+    startDoublesMatch,
     updateDoublesScore,
+    undoDoublesScore,
+
     updateRefereeAvailability
 };
