@@ -3,8 +3,11 @@ const express = require("express");
 const {
     getRefereeProfile,
     startMatch,
+    startDoublesMatch,
     updateScore,
     getMyMatches,
+    getMyDoublesMatches,
+    updateDoublesScore,
     updateRefereeAvailability
 } = require("../controllers/refereeController");
 
@@ -35,12 +38,19 @@ router.patch("/me/profile", handlePhotoUpload, updateProfile);
 
 router.patch("/me/password",updatePassword);
 
-router.patch("/update-avalibility", updateRefereeAvailability)
+router.patch("/update-availability", updateRefereeAvailability)
 
 router.get("/matches", getMyMatches);
 
 router.post("/matches/:matchId/start", startMatch);
 
 router.post("/matches/:matchId/score", updateScore);
+
+router.get("/matches/doubles", getMyDoublesMatches);
+
+router.post("/matches/doubles/:matchId/score", updateDoublesScore);
+
+router.post("/matches/doubles/:matchId/start", startDoublesMatch);
+
 
 module.exports = router;

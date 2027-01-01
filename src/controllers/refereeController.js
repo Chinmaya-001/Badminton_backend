@@ -12,7 +12,6 @@ const {
     getPhotoSignedUrl
 } = require("../config/supabase");
 
-
 const getRefereeProfile = async (req, res) => {
     try {
         const refereeId = req.user.id;
@@ -159,14 +158,265 @@ const startMatch = async (req, res) => {
     }
 };
 
-const updateScore = async (req, res) => {
-    const client = await pool.connect();
+const startDoublesMatch = async (req, res) => {
+    let client;
 
     try {
         const { matchId } = req.params;
         const refereeId = req.user.id;
-        const { winner } = req.body;
+        const clubId = req.user.clubId;
 
+        // --------------------------------------------
+        // Validate club access
+        // --------------------------------------------
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        // --------------------------------------------
+        // Validate match ID (PostgreSQL integer)
+        // --------------------------------------------
+
+        if (
+            !/^[1-9]\d{0,9}$/.test(matchId) ||
+            Number(matchId) > 2147483647
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid match ID"
+            });
+        }
+
+        client = await pool.connect();
+
+        await client.query("BEGIN");
+
+        // --------------------------------------------
+        // Start doubles match
+        // --------------------------------------------
+
+        const updateResult = await client.query(
+            `UPDATE public.doubles_matches
+             SET
+                status = 'LIVE',
+                started_at = CURRENT_TIMESTAMP
+             WHERE id = $1
+             AND referee_id = $2
+             AND club_id = $3
+             AND status = 'SCHEDULED'
+             AND scheduled_at >=
+                 CURRENT_TIMESTAMP - INTERVAL '15 minutes'
+             AND scheduled_at <=
+                 CURRENT_TIMESTAMP + INTERVAL '15 minutes'
+             RETURNING id`,
+            [matchId, refereeId, clubId]
+        );
+
+        if (updateResult.rows.length === 0) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(400).json({
+                success: false,
+                message: "Doubles match cannot be started"
+            });
+        }
+
+        // --------------------------------------------
+        // Get doubles match details with club rankings
+        // --------------------------------------------
+
+        const matchResult = await client.query(
+            `WITH ranked_players AS (
+                SELECT
+                    id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            rating DESC,
+                            wins DESC,
+                            losses ASC,
+                            created_at ASC,
+                            id ASC
+                    ) AS rank
+                FROM public.players
+                WHERE approval_status = 'APPROVED'
+                AND club_id = $2
+            )
+
+            SELECT
+                dm.id,
+                dm.club_id,
+                dm.status,
+                dm.court,
+                dm.number_of_sets,
+                dm.winning_team,
+                dm.current_set,
+                dm.current_team1_score,
+                dm.current_team2_score,
+                dm.scheduled_at,
+                dm.started_at,
+                dm.completed_at,
+                dm.created_at,
+
+                -- Team 1 Player 1
+                t1p1.id AS team1_player1_id,
+                t1p1.name AS team1_player1_name,
+                t1p1.rating AS team1_player1_rating,
+                rp1.rank AS team1_player1_rank,
+
+                -- Team 1 Player 2
+                t1p2.id AS team1_player2_id,
+                t1p2.name AS team1_player2_name,
+                t1p2.rating AS team1_player2_rating,
+                rp2.rank AS team1_player2_rank,
+
+                -- Team 2 Player 1
+                t2p1.id AS team2_player1_id,
+                t2p1.name AS team2_player1_name,
+                t2p1.rating AS team2_player1_rating,
+                rp3.rank AS team2_player1_rank,
+
+                -- Team 2 Player 2
+                t2p2.id AS team2_player2_id,
+                t2p2.name AS team2_player2_name,
+                t2p2.rating AS team2_player2_rating,
+                rp4.rank AS team2_player2_rank,
+
+                -- Referee
+                r.id AS referee_id,
+                r.name AS referee_name
+
+            FROM public.doubles_matches dm
+
+            JOIN public.players t1p1
+                ON dm.team1_player1_id = t1p1.id
+
+            JOIN public.players t1p2
+                ON dm.team1_player2_id = t1p2.id
+
+            JOIN public.players t2p1
+                ON dm.team2_player1_id = t2p1.id
+
+            JOIN public.players t2p2
+                ON dm.team2_player2_id = t2p2.id
+
+            LEFT JOIN ranked_players rp1
+                ON t1p1.id = rp1.id
+
+            LEFT JOIN ranked_players rp2
+                ON t1p2.id = rp2.id
+
+            LEFT JOIN ranked_players rp3
+                ON t2p1.id = rp3.id
+
+            LEFT JOIN ranked_players rp4
+                ON t2p2.id = rp4.id
+
+            LEFT JOIN public.referees r
+                ON dm.referee_id = r.id
+                AND r.club_id = dm.club_id
+
+            WHERE dm.id = $1
+            AND dm.club_id = $2
+            AND dm.referee_id = $3`,
+
+            [matchId, clubId, refereeId]
+        );
+
+        if (matchResult.rows.length === 0) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(404).json({
+                success: false,
+                message: "Doubles match details not found"
+            });
+        }
+
+        // Format response before committing
+        const match = await formatDoublesMatch(
+            matchResult.rows[0]
+        );
+
+        await client.query("COMMIT");
+
+        return res.status(200).json({
+            success: true,
+            message: "Doubles match started",
+            match
+        });
+
+    } catch (error) {
+
+        if (client) {
+            try {
+                await client.query("ROLLBACK");
+            } catch (rollbackError) {
+                console.error(
+                    "Rollback error:",
+                    rollbackError
+                );
+            }
+        }
+
+        console.error(
+            "Start doubles match error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to start doubles match"
+        });
+
+    } finally {
+
+        if (client) {
+            client.release();
+        }
+    }
+};
+const updateScore = async (req, res) => {
+    let client;
+
+    try {
+        const { matchId } = req.params;
+        const refereeId = req.user.id;
+        const clubId = req.user.clubId;
+        const { winner } = req.body || {};
+
+        // ---------------------------------------
+        // VALIDATE CLUB ACCESS
+        // ---------------------------------------
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE MATCH ID
+        // ---------------------------------------
+
+        if (
+            !/^[1-9]\d{0,18}$/.test(matchId) ||
+            BigInt(matchId) > 9223372036854775807n
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid match ID"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE POINT WINNER
+        // ---------------------------------------
 
         if (winner !== "PLAYER1" && winner !== "PLAYER2") {
             return res.status(400).json({
@@ -175,11 +425,18 @@ const updateScore = async (req, res) => {
             });
         }
 
+        client = await pool.connect();
+
         await client.query("BEGIN");
+
+        // ---------------------------------------
+        // GET AND LOCK MATCH
+        // ---------------------------------------
 
         const matchResult = await client.query(
             `SELECT
                 id,
+                club_id,
                 player1_id,
                 player2_id,
                 referee_id,
@@ -187,14 +444,17 @@ const updateScore = async (req, res) => {
                 current_player1_score,
                 current_player2_score,
                 status,
-                number_of_sets
-             FROM matches
+                number_of_sets,
+                rating_processed_at
+             FROM public.matches
              WHERE id = $1
+             AND club_id = $2
              FOR UPDATE`,
-            [matchId]
+            [matchId, clubId]
         );
 
         if (matchResult.rows.length === 0) {
+
             await client.query("ROLLBACK");
 
             return res.status(404).json({
@@ -204,11 +464,19 @@ const updateScore = async (req, res) => {
         }
 
         const match = matchResult.rows[0];
+
         const numberOfSets = Number(match.number_of_sets);
+
         const setsToWin = Math.ceil(numberOfSets / 2);
 
-        // Check referee
-        if (Number(match.referee_id) !== Number(refereeId)) {
+        const currentSet = Number(match.current_set);
+
+        // ---------------------------------------
+        // VALIDATE ASSIGNED REFEREE
+        // ---------------------------------------
+
+        if (String(match.referee_id) !== String(refereeId)) {
+
             await client.query("ROLLBACK");
 
             return res.status(403).json({
@@ -217,8 +485,12 @@ const updateScore = async (req, res) => {
             });
         }
 
-        // Check match status
+        // ---------------------------------------
+        // VALIDATE MATCH STATUS
+        // ---------------------------------------
+
         if (match.status === "COMPLETED") {
+
             await client.query("ROLLBACK");
 
             return res.status(409).json({
@@ -228,6 +500,7 @@ const updateScore = async (req, res) => {
         }
 
         if (match.status !== "LIVE") {
+
             await client.query("ROLLBACK");
 
             return res.status(400).json({
@@ -235,6 +508,43 @@ const updateScore = async (req, res) => {
                 message: "Match is not live"
             });
         }
+
+        // ---------------------------------------
+        // PREVENT DUPLICATE RATING PROCESSING
+        // ---------------------------------------
+
+        if (match.rating_processed_at !== null) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Match ratings have already been processed"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE SET CONFIGURATION
+        // ---------------------------------------
+
+        if (
+            ![1, 3, 5].includes(numberOfSets) ||
+            !Number.isInteger(currentSet) ||
+            currentSet < 1 ||
+            currentSet > numberOfSets
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Invalid match set configuration"
+            });
+        }
+
+        // ---------------------------------------
+        // GET CURRENT SCORES
+        // ---------------------------------------
 
         let player1Score = Number(
             match.current_player1_score
@@ -244,15 +554,50 @@ const updateScore = async (req, res) => {
             match.current_player2_score
         );
 
-        // Add exactly ONE point
+        // ---------------------------------------
+        // VALIDATE EXISTING SCORES
+        // ---------------------------------------
+
+        const isSetFinished = (score1, score2) => {
+            const maxScore = Math.max(score1, score2);
+            const difference = Math.abs(score1 - score2);
+
+            return (
+                (maxScore >= 21 && difference >= 2) ||
+                maxScore === 30
+            );
+        };
+
+        if (
+            !Number.isInteger(player1Score) ||
+            !Number.isInteger(player2Score) ||
+            player1Score < 0 ||
+            player2Score < 0 ||
+            player1Score > 30 ||
+            player2Score > 30 ||
+            isSetFinished(player1Score, player2Score)
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Invalid current match scores"
+            });
+        }
+
+        // ---------------------------------------
+        // ADD EXACTLY ONE POINT
+        // ---------------------------------------
+
         if (winner === "PLAYER1") {
             player1Score++;
         } else {
             player2Score++;
         }
 
-        // Never allow a score above 30
         if (player1Score > 30 || player2Score > 30) {
+
             await client.query("ROLLBACK");
 
             return res.status(400).json({
@@ -267,44 +612,8 @@ const updateScore = async (req, res) => {
 
         let setWinner = null;
 
-        const maxScore = Math.max(
-            player1Score,
-            player2Score
-        );
+        if (isSetFinished(player1Score, player2Score)) {
 
-        const minScore = Math.min(
-            player1Score,
-            player2Score
-        );
-
-        // 21-0 through 21-19
-        if (
-            maxScore === 21 &&
-            minScore < 20
-        ) {
-            setWinner =
-                player1Score > player2Score
-                    ? "PLAYER1"
-                    : "PLAYER2";
-        }
-
-        // 22-20 through 29-27
-        else if (
-            maxScore >= 22 &&
-            maxScore < 30 &&
-            maxScore - minScore >= 2
-        ) {
-            setWinner =
-                player1Score > player2Score
-                    ? "PLAYER1"
-                    : "PLAYER2";
-        }
-
-        // 30-29
-        else if (
-            maxScore === 30 &&
-            minScore === 29
-        ) {
             setWinner =
                 player1Score > player2Score
                     ? "PLAYER1"
@@ -318,15 +627,17 @@ const updateScore = async (req, res) => {
         if (!setWinner) {
 
             await client.query(
-                `UPDATE matches
+                `UPDATE public.matches
                  SET
                     current_player1_score = $1,
                     current_player2_score = $2
-                 WHERE id = $3`,
+                 WHERE id = $3
+                 AND club_id = $4`,
                 [
                     player1Score,
                     player2Score,
-                    matchId
+                    matchId,
+                    clubId
                 ]
             );
 
@@ -335,9 +646,11 @@ const updateScore = async (req, res) => {
             return res.status(200).json({
                 success: true,
                 message: "Score updated",
+
                 setFinished: false,
+
                 score: {
-                    set: Number(match.current_set),
+                    set: currentSet,
                     player1Score,
                     player2Score
                 }
@@ -345,24 +658,33 @@ const updateScore = async (req, res) => {
         }
 
         // ---------------------------------------
-        // SET FINISHED
+        // CHECK EXISTING SET RECORD
         // ---------------------------------------
 
-        const currentSet = Number(
-            match.current_set
+        const existingSet = await client.query(
+            `SELECT 1
+             FROM public.match_sets
+             WHERE match_id = $1
+             AND set_number = $2`,
+            [matchId, currentSet]
         );
 
-        if (currentSet > numberOfSets) {
+        if (existingSet.rows.length > 0) {
+
             await client.query("ROLLBACK");
 
-            return res.status(400).json({
+            return res.status(409).json({
                 success: false,
-                message: "Invalid set number"
+                message: "This set has already been completed"
             });
         }
 
+        // ---------------------------------------
+        // SAVE COMPLETED SET
+        // ---------------------------------------
+
         await client.query(
-            `INSERT INTO match_sets
+            `INSERT INTO public.match_sets
             (
                 match_id,
                 set_number,
@@ -378,7 +700,10 @@ const updateScore = async (req, res) => {
             ]
         );
 
-        // Count sets
+        // ---------------------------------------
+        // COUNT SETS WON BY EACH PLAYER
+        // ---------------------------------------
+
         const setResults = await client.query(
             `SELECT
                 COUNT(*) FILTER (
@@ -389,7 +714,7 @@ const updateScore = async (req, res) => {
                     WHERE player2_score > player1_score
                 ) AS player2_sets
 
-             FROM match_sets
+             FROM public.match_sets
              WHERE match_id = $1`,
             [matchId]
         );
@@ -401,6 +726,28 @@ const updateScore = async (req, res) => {
         const player2Sets = Number(
             setResults.rows[0].player2_sets
         );
+
+        // ---------------------------------------
+        // VALIDATE SET RESULTS
+        // ---------------------------------------
+
+        if (
+            player1Sets + player2Sets !== currentSet ||
+            player1Sets > setsToWin ||
+            player2Sets > setsToWin ||
+            (
+                player1Sets === setsToWin &&
+                player2Sets === setsToWin
+            )
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Invalid match set results"
+            });
+        }
 
         // ---------------------------------------
         // MATCH FINISHED
@@ -421,46 +768,62 @@ const updateScore = async (req, res) => {
                     ? match.player2_id
                     : match.player1_id;
 
+            // -----------------------------------
+            // GET AND LOCK PLAYERS
+            // -----------------------------------
+
             const playersResult = await client.query(
                 `SELECT
                     id,
                     rating,
                     wins,
                     losses
-                 FROM players
+                 FROM public.players
                  WHERE id IN ($1, $2)
+                 AND club_id = $3
+                 ORDER BY id
                  FOR UPDATE`,
                 [
                     match.player1_id,
-                    match.player2_id
+                    match.player2_id,
+                    clubId
                 ]
             );
 
-            const player1 = playersResult.rows.find(
+            if (playersResult.rows.length !== 2) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Match players are not valid members of this club"
+                });
+            }
+
+            const winner = playersResult.rows.find(
                 player =>
-                    Number(player.id) ===
-                    Number(match.player1_id)
+                    String(player.id) === String(winnerId)
             );
 
-            const player2 = playersResult.rows.find(
+            const loser = playersResult.rows.find(
                 player =>
-                    Number(player.id) ===
-                    Number(match.player2_id)
+                    String(player.id) === String(loserId)
             );
 
-            const winner =
-                Number(winnerId) ===
-                    Number(player1.id)
-                    ? player1
-                    : player2;
+            if (!winner || !loser) {
 
-            const loser =
-                Number(loserId) ===
-                    Number(player1.id)
-                    ? player1
-                    : player2;
+                await client.query("ROLLBACK");
 
-            // Elo
+                return res.status(409).json({
+                    success: false,
+                    message: "Invalid match winner or loser"
+                });
+            }
+
+            // -----------------------------------
+            // CALCULATE ELO RATING
+            // -----------------------------------
+
             const winnerRatingChange =
                 calculateRatingChange(
                     Number(winner.rating),
@@ -483,35 +846,48 @@ const updateScore = async (req, res) => {
                 Number(loser.rating) +
                 loserRatingChange;
 
-            // Winner
+            // -----------------------------------
+            // UPDATE WINNER
+            // -----------------------------------
+
             await client.query(
-                `UPDATE players
+                `UPDATE public.players
                  SET
                     rating = $1,
                     wins = wins + 1
-                 WHERE id = $2`,
+                 WHERE id = $2
+                 AND club_id = $3`,
                 [
                     newWinnerRating,
-                    winner.id
+                    winner.id,
+                    clubId
                 ]
             );
 
-            // Loser
+            // -----------------------------------
+            // UPDATE LOSER
+            // -----------------------------------
+
             await client.query(
-                `UPDATE players
+                `UPDATE public.players
                  SET
                     rating = $1,
                     losses = losses + 1
-                 WHERE id = $2`,
+                 WHERE id = $2
+                 AND club_id = $3`,
                 [
                     newLoserRating,
-                    loser.id
+                    loser.id,
+                    clubId
                 ]
             );
 
-            // Winner history
+            // -----------------------------------
+            // WINNER RATING HISTORY
+            // -----------------------------------
+
             await client.query(
-                `INSERT INTO rating_history
+                `INSERT INTO public.rating_history
                 (
                     player_id,
                     match_id,
@@ -529,9 +905,12 @@ const updateScore = async (req, res) => {
                 ]
             );
 
-            // Loser history
+            // -----------------------------------
+            // LOSER RATING HISTORY
+            // -----------------------------------
+
             await client.query(
-                `INSERT INTO rating_history
+                `INSERT INTO public.rating_history
                 (
                     player_id,
                     match_id,
@@ -549,23 +928,48 @@ const updateScore = async (req, res) => {
                 ]
             );
 
-            // Complete match
-            const completedMatch =
-                await client.query(
-                    `UPDATE matches
-                     SET
-                        winner_id = $1,
-                        status = 'COMPLETED',
-                        completed_at = CURRENT_TIMESTAMP
-                     WHERE id = $2
-                     RETURNING *`,
-                    [
-                        winnerId,
-                        matchId
-                    ]
-                );
+            // -----------------------------------
+            // COMPLETE MATCH
+            // -----------------------------------
+
+            const completedMatch = await client.query(
+                `UPDATE public.matches
+                 SET
+                    winner_id = $1,
+                    status = 'COMPLETED',
+                    completed_at = CURRENT_TIMESTAMP,
+                    current_player1_score = $2,
+                    current_player2_score = $3,
+                    rating_processed_at = CURRENT_TIMESTAMP
+                 WHERE id = $4
+                 AND club_id = $5
+                 AND status = 'LIVE'
+                 AND rating_processed_at IS NULL
+                 RETURNING *`,
+                [
+                    winnerId,
+                    player1Score,
+                    player2Score,
+                    matchId,
+                    clubId
+                ]
+            );
+
+            if (completedMatch.rows.length === 0) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Match cannot be completed"
+                });
+            }
 
             await client.query("COMMIT");
+
+            // -----------------------------------
+            // RETURN COMPLETED MATCH
+            // -----------------------------------
 
             return res.status(200).json({
                 success: true,
@@ -587,6 +991,7 @@ const updateScore = async (req, res) => {
                 },
 
                 ratingChanges: {
+
                     winner: {
                         playerId: winner.id,
                         oldRating: Number(winner.rating),
@@ -605,17 +1010,32 @@ const updateScore = async (req, res) => {
         }
 
         // ---------------------------------------
-        // NEXT SET
+        // VALIDATE NEXT SET
+        // ---------------------------------------
+
+        if (currentSet >= numberOfSets) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Maximum number of sets reached"
+            });
+        }
+
+        // ---------------------------------------
+        // START NEXT SET
         // ---------------------------------------
 
         await client.query(
-            `UPDATE matches
+            `UPDATE public.matches
              SET
                 current_set = current_set + 1,
                 current_player1_score = 0,
                 current_player2_score = 0
-             WHERE id = $1`,
-            [matchId]
+             WHERE id = $1
+             AND club_id = $2`,
+            [matchId, clubId]
         );
 
         await client.query("COMMIT");
@@ -646,7 +1066,19 @@ const updateScore = async (req, res) => {
 
     } catch (error) {
 
-        await client.query("ROLLBACK");
+        if (client) {
+            try {
+
+                await client.query("ROLLBACK");
+
+            } catch (rollbackError) {
+
+                console.error(
+                    "Rollback error:",
+                    rollbackError
+                );
+            }
+        }
 
         console.error(
             "Update live score error:",
@@ -659,24 +1091,823 @@ const updateScore = async (req, res) => {
         });
 
     } finally {
-        client.release();
+
+        if (client) {
+            client.release();
+        }
     }
 };
 
 
+const updateDoublesScore = async (req, res) => {
+    let client;
+
+    try {
+        const { matchId } = req.params;
+        const refereeId = req.user.id;
+        const clubId = req.user.clubId;
+        const { winner } = req.body || {};
+
+        // ---------------------------------------
+        // VALIDATE CLUB ACCESS
+        // ---------------------------------------
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE MATCH ID
+        // ---------------------------------------
+
+        if (
+            !/^[1-9]\d{0,9}$/.test(matchId) ||
+            Number(matchId) > 2147483647
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid match ID"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE POINT WINNER
+        // ---------------------------------------
+
+        if (winner !== "TEAM1" && winner !== "TEAM2") {
+            return res.status(400).json({
+                success: false,
+                message: "winner must be TEAM1 or TEAM2"
+            });
+        }
+
+        client = await pool.connect();
+
+        await client.query("BEGIN");
+
+        // ---------------------------------------
+        // GET AND LOCK DOUBLES MATCH
+        // ---------------------------------------
+
+        const matchResult = await client.query(
+            `SELECT
+                id,
+                club_id,
+                team1_player1_id,
+                team1_player2_id,
+                team2_player1_id,
+                team2_player2_id,
+                referee_id,
+                current_set,
+                current_team1_score,
+                current_team2_score,
+                status,
+                number_of_sets,
+                rating_processed_at
+             FROM public.doubles_matches
+             WHERE id = $1
+             AND club_id = $2
+             FOR UPDATE`,
+            [matchId, clubId]
+        );
+
+        if (matchResult.rows.length === 0) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(404).json({
+                success: false,
+                message: "Doubles match not found"
+            });
+        }
+
+        const match = matchResult.rows[0];
+
+        const numberOfSets = Number(match.number_of_sets);
+        const setsToWin = Math.ceil(numberOfSets / 2);
+        const currentSet = Number(match.current_set);
+
+        // ---------------------------------------
+        // VALIDATE ASSIGNED REFEREE
+        // ---------------------------------------
+
+        if (String(match.referee_id) !== String(refereeId)) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(403).json({
+                success: false,
+                message: "You are not the referee assigned to this match"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE MATCH STATUS
+        // ---------------------------------------
+
+        if (match.status === "COMPLETED") {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Match has already been completed"
+            });
+        }
+
+        if (match.status !== "LIVE") {
+
+            await client.query("ROLLBACK");
+
+            return res.status(400).json({
+                success: false,
+                message: "Match is not live"
+            });
+        }
+
+        // ---------------------------------------
+        // PREVENT DUPLICATE RATING PROCESSING
+        // ---------------------------------------
+
+        if (match.rating_processed_at !== null) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Match ratings have already been processed"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE SET CONFIGURATION
+        // ---------------------------------------
+
+        if (
+            ![1, 3, 5].includes(numberOfSets) ||
+            !Number.isInteger(currentSet) ||
+            currentSet < 1 ||
+            currentSet > numberOfSets
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Invalid match set configuration"
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE FOUR UNIQUE PLAYERS
+        // ---------------------------------------
+
+        const playerIds = [
+            match.team1_player1_id,
+            match.team1_player2_id,
+            match.team2_player1_id,
+            match.team2_player2_id
+        ];
+
+        if (
+            playerIds.some(id => id === null) ||
+            new Set(playerIds.map(String)).size !== 4
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Doubles match must contain four unique players"
+            });
+        }
+
+        // ---------------------------------------
+        // GET CURRENT SCORES
+        // ---------------------------------------
+
+        let team1Score = Number(
+            match.current_team1_score
+        );
+
+        let team2Score = Number(
+            match.current_team2_score
+        );
+
+        // ---------------------------------------
+        // SET COMPLETION HELPER
+        // ---------------------------------------
+
+        const isSetFinished = (score1, score2) => {
+
+            const maxScore = Math.max(score1, score2);
+
+            const difference = Math.abs(score1 - score2);
+
+            return (
+                (maxScore >= 21 && difference >= 2) ||
+                maxScore === 30
+            );
+        };
+
+        // ---------------------------------------
+        // VALIDATE EXISTING SCORES
+        // ---------------------------------------
+
+        if (
+            !Number.isInteger(team1Score) ||
+            !Number.isInteger(team2Score) ||
+            team1Score < 0 ||
+            team2Score < 0 ||
+            team1Score > 30 ||
+            team2Score > 30 ||
+            isSetFinished(team1Score, team2Score)
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Invalid current match scores"
+            });
+        }
+
+        // ---------------------------------------
+        // ADD EXACTLY ONE POINT
+        // ---------------------------------------
+
+        if (winner === "TEAM1") {
+            team1Score++;
+        } else {
+            team2Score++;
+        }
+
+        if (team1Score > 30 || team2Score > 30) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(400).json({
+                success: false,
+                message: "Score cannot exceed 30"
+            });
+        }
+
+        // ---------------------------------------
+        // CHECK IF SET IS FINISHED
+        // ---------------------------------------
+
+        let setWinner = null;
+
+        if (isSetFinished(team1Score, team2Score)) {
+
+            setWinner =
+                team1Score > team2Score
+                    ? "TEAM1"
+                    : "TEAM2";
+        }
+
+        // ---------------------------------------
+        // SET NOT FINISHED
+        // ---------------------------------------
+
+        if (!setWinner) {
+
+            await client.query(
+                `UPDATE public.doubles_matches
+                 SET
+                    current_team1_score = $1,
+                    current_team2_score = $2
+                 WHERE id = $3
+                 AND club_id = $4`,
+                [
+                    team1Score,
+                    team2Score,
+                    matchId,
+                    clubId
+                ]
+            );
+
+            await client.query("COMMIT");
+
+            return res.status(200).json({
+                success: true,
+                message: "Score updated",
+
+                setFinished: false,
+
+                score: {
+                    set: currentSet,
+                    team1Score,
+                    team2Score
+                }
+            });
+        }
+
+        // ---------------------------------------
+        // PREVENT DUPLICATE SET RECORD
+        // ---------------------------------------
+
+        const existingSet = await client.query(
+            `SELECT 1
+             FROM public.doubles_match_sets
+             WHERE doubles_match_id = $1
+             AND set_number = $2`,
+            [matchId, currentSet]
+        );
+
+        if (existingSet.rows.length > 0) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "This set has already been completed"
+            });
+        }
+
+        // ---------------------------------------
+        // SAVE COMPLETED SET
+        // ---------------------------------------
+
+        await client.query(
+            `INSERT INTO public.doubles_match_sets
+            (
+                doubles_match_id,
+                set_number,
+                team1_score,
+                team2_score
+            )
+            VALUES ($1, $2, $3, $4)`,
+            [
+                matchId,
+                currentSet,
+                team1Score,
+                team2Score
+            ]
+        );
+
+        // ---------------------------------------
+        // COUNT SETS WON BY EACH TEAM
+        // ---------------------------------------
+
+        const setResults = await client.query(
+            `SELECT
+                COUNT(*) FILTER (
+                    WHERE team1_score > team2_score
+                ) AS team1_sets,
+
+                COUNT(*) FILTER (
+                    WHERE team2_score > team1_score
+                ) AS team2_sets
+
+             FROM public.doubles_match_sets
+             WHERE doubles_match_id = $1`,
+            [matchId]
+        );
+
+        const team1Sets = Number(
+            setResults.rows[0].team1_sets
+        );
+
+        const team2Sets = Number(
+            setResults.rows[0].team2_sets
+        );
+
+        // ---------------------------------------
+        // VALIDATE SET RESULTS
+        // ---------------------------------------
+
+        if (
+            team1Sets + team2Sets !== currentSet ||
+            team1Sets > setsToWin ||
+            team2Sets > setsToWin ||
+            (
+                team1Sets === setsToWin &&
+                team2Sets === setsToWin
+            )
+        ) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Invalid match set results"
+            });
+        }
+
+        // ---------------------------------------
+        // MATCH FINISHED
+        // ---------------------------------------
+
+        if (
+            team1Sets === setsToWin ||
+            team2Sets === setsToWin
+        ) {
+
+            const winningTeam =
+                team1Sets === setsToWin ? 1 : 2;
+
+            // -----------------------------------
+            // GET AND LOCK ALL FOUR PLAYERS
+            // -----------------------------------
+
+            const playersResult = await client.query(
+                `SELECT
+                    id,
+                    rating,
+                    wins,
+                    losses
+                 FROM public.players
+                 WHERE id IN ($1, $2, $3, $4)
+                 AND club_id = $5
+                 ORDER BY id
+                 FOR UPDATE`,
+                [
+                    match.team1_player1_id,
+                    match.team1_player2_id,
+                    match.team2_player1_id,
+                    match.team2_player2_id,
+                    clubId
+                ]
+            );
+
+            if (playersResult.rows.length !== 4) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Match players are not valid members of this club"
+                });
+            }
+
+            // -----------------------------------
+            // MAP PLAYERS BY ID
+            // -----------------------------------
+
+            const playerMap = new Map(
+                playersResult.rows.map(player => [
+                    String(player.id),
+                    player
+                ])
+            );
+
+            const t1p1 = playerMap.get(
+                String(match.team1_player1_id)
+            );
+
+            const t1p2 = playerMap.get(
+                String(match.team1_player2_id)
+            );
+
+            const t2p1 = playerMap.get(
+                String(match.team2_player1_id)
+            );
+
+            const t2p2 = playerMap.get(
+                String(match.team2_player2_id)
+            );
+
+            if (!t1p1 || !t1p2 || !t2p1 || !t2p2) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Invalid doubles match players"
+                });
+            }
+
+            // -----------------------------------
+            // CALCULATE AVERAGE TEAM RATINGS
+            // -----------------------------------
+
+            const team1AvgRating = (
+                Number(t1p1.rating) +
+                Number(t1p2.rating)
+            ) / 2;
+
+            const team2AvgRating = (
+                Number(t2p1.rating) +
+                Number(t2p2.rating)
+            ) / 2;
+
+            // -----------------------------------
+            // DETERMINE WINNERS AND LOSERS
+            // -----------------------------------
+
+            const winners =
+                winningTeam === 1
+                    ? [t1p1, t1p2]
+                    : [t2p1, t2p2];
+
+            const losers =
+                winningTeam === 1
+                    ? [t2p1, t2p2]
+                    : [t1p1, t1p2];
+
+            const winnerTeamAvg =
+                winningTeam === 1
+                    ? team1AvgRating
+                    : team2AvgRating;
+
+            const loserTeamAvg =
+                winningTeam === 1
+                    ? team2AvgRating
+                    : team1AvgRating;
+
+            // -----------------------------------
+            // CALCULATE ELO RATING CHANGES
+            // -----------------------------------
+
+            const winnerRatingChange = Math.round(
+                calculateRatingChange(
+                    winnerTeamAvg,
+                    loserTeamAvg,
+                    1
+                )
+            );
+
+            const loserRatingChange = Math.round(
+                calculateRatingChange(
+                    loserTeamAvg,
+                    winnerTeamAvg,
+                    0
+                )
+            );
+
+            // -----------------------------------
+            // UPDATE BOTH WINNING PLAYERS
+            // -----------------------------------
+
+            for (const winner of winners) {
+
+                const newRating =
+                    Number(winner.rating) +
+                    winnerRatingChange;
+
+                await client.query(
+                    `UPDATE public.players
+                     SET
+                        rating = $1,
+                        wins = wins + 1
+                     WHERE id = $2
+                     AND club_id = $3`,
+                    [
+                        newRating,
+                        winner.id,
+                        clubId
+                    ]
+                );
+
+                // Winner rating history
+
+                await client.query(
+                    `INSERT INTO public.rating_history
+                    (
+                        player_id,
+                        match_id,
+                        doubles_match_id,
+                        old_rating,
+                        new_rating,
+                        rating_change
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6)`,
+                    [
+                        winner.id,
+                        null,
+                        matchId,
+                        winner.rating,
+                        newRating,
+                        winnerRatingChange
+                    ]
+                );
+            }
+
+            // -----------------------------------
+            // UPDATE BOTH LOSING PLAYERS
+            // -----------------------------------
+
+            for (const loser of losers) {
+
+                const newRating =
+                    Number(loser.rating) +
+                    loserRatingChange;
+
+                await client.query(
+                    `UPDATE public.players
+                     SET
+                        rating = $1,
+                        losses = losses + 1
+                     WHERE id = $2
+                     AND club_id = $3`,
+                    [
+                        newRating,
+                        loser.id,
+                        clubId
+                    ]
+                );
+
+                // Loser rating history
+
+                await client.query(
+                    `INSERT INTO public.rating_history
+                    (
+                        player_id,
+                        match_id,
+                        doubles_match_id,
+                        old_rating,
+                        new_rating,
+                        rating_change
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6)`,
+                    [
+                        loser.id,
+                        null,
+                        matchId,
+                        loser.rating,
+                        newRating,
+                        loserRatingChange
+                    ]
+                );
+            }
+
+            // -----------------------------------
+            // COMPLETE DOUBLES MATCH
+            // -----------------------------------
+
+            const completedMatch = await client.query(
+                `UPDATE public.doubles_matches
+                 SET
+                    winning_team = $1,
+                    status = 'COMPLETED',
+                    completed_at = CURRENT_TIMESTAMP,
+                    current_team1_score = $2,
+                    current_team2_score = $3,
+                    rating_processed_at = CURRENT_TIMESTAMP
+                 WHERE id = $4
+                 AND club_id = $5
+                 AND status = 'LIVE'
+                 AND rating_processed_at IS NULL
+                 RETURNING *`,
+                [
+                    winningTeam,
+                    team1Score,
+                    team2Score,
+                    matchId,
+                    clubId
+                ]
+            );
+
+            if (completedMatch.rows.length === 0) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(409).json({
+                    success: false,
+                    message: "Doubles match cannot be completed"
+                });
+            }
+
+            await client.query("COMMIT");
+
+            // -----------------------------------
+            // RETURN COMPLETED MATCH
+            // -----------------------------------
+
+            return res.status(200).json({
+                success: true,
+                message: "Doubles match completed",
+
+                match: completedMatch.rows[0],
+
+                set: {
+                    number: currentSet,
+                    team1Score,
+                    team2Score,
+                    winner: setWinner
+                },
+
+                matchResult: {
+                    winningTeam,
+                    team1Sets,
+                    team2Sets
+                },
+
+                ratingChanges: {
+                    winnerTeamRatingChange:
+                        winnerRatingChange,
+
+                    loserTeamRatingChange:
+                        loserRatingChange
+                }
+            });
+        }
+
+        // ---------------------------------------
+        // VALIDATE NEXT SET
+        // ---------------------------------------
+
+        if (currentSet >= numberOfSets) {
+
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message: "Maximum number of sets reached"
+            });
+        }
+
+        // ---------------------------------------
+        // START NEXT SET
+        // ---------------------------------------
+
+        await client.query(
+            `UPDATE public.doubles_matches
+             SET
+                current_set = current_set + 1,
+                current_team1_score = 0,
+                current_team2_score = 0
+             WHERE id = $1
+             AND club_id = $2`,
+            [matchId, clubId]
+        );
+
+        await client.query("COMMIT");
+
+        return res.status(200).json({
+            success: true,
+            message: "Set completed. Next set started.",
+
+            set: {
+                number: currentSet,
+                team1Score,
+                team2Score,
+                winner: setWinner
+            },
+
+            matchScore: {
+                team1Sets,
+                team2Sets
+            },
+
+            nextSet: currentSet + 1,
+
+            score: {
+                team1Score: 0,
+                team2Score: 0
+            }
+        });
+
+    } catch (error) {
+
+        if (client) {
+            try {
+
+                await client.query("ROLLBACK");
+
+            } catch (rollbackError) {
+
+                console.error(
+                    "Rollback doubles score error:",
+                    rollbackError
+                );
+            }
+        }
+
+        console.error(
+            "Update doubles score error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update score"
+        });
+
+    } finally {
+
+        if (client) {
+            client.release();
+        }
+    }
+};
 
 const getMyMatches = async (req, res) => {
     try {
 
         console.log("[REFEREE MATCHES] API called");
 
-console.log("[REFEREE MATCHES] User:", {
-    id: req.user.id,
-    role: req.user.role,
-    clubId: req.user.clubId
-});
+        console.log("[REFEREE MATCHES] User:", {
+            id: req.user.id,
+            role: req.user.role,
+            clubId: req.user.clubId
+        });
 
-console.log("[REFEREE MATCHES] Status:", req.query.status);
+        console.log("[REFEREE MATCHES] Status:", req.query.status);
 
         const refereeId = req.user.id;
         const clubId = req.user.clubId;
@@ -1011,10 +2242,325 @@ const updateRefereeAvailability = async (req, res) => {
     }
 };
 
+const getMyDoublesMatches = async (req, res) => {
+    try {
+        const refereeId = req.user.id;
+        const clubId = req.user.clubId;
+
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        // --------------------------------------------
+        // Validate status filter
+        // --------------------------------------------
+
+        const allowedStatuses = [
+            "SCHEDULED",
+            "LIVE",
+            "COMPLETED",
+            "CANCELLED"
+        ];
+
+        const requestedStatus = req.query.status;
+
+        let status;
+
+        if (requestedStatus !== undefined) {
+
+            if (typeof requestedStatus !== "string") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid match status"
+                });
+            }
+
+            status = requestedStatus.trim().toUpperCase();
+
+            if (!allowedStatuses.includes(status)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Status must be one of: ${allowedStatuses.join(", ")}`
+                });
+            }
+        }
+
+        // Cancel expired matches
+        await cancelExpiredMatches();
+
+        // --------------------------------------------
+        // Get assigned doubles matches
+        // --------------------------------------------
+
+        const result = await pool.query(
+            `WITH ranked_players AS (
+                SELECT
+                    id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            rating DESC,
+                            wins DESC,
+                            losses ASC,
+                            created_at ASC,
+                            id ASC
+                    ) AS rank
+                FROM public.players
+                WHERE approval_status = 'APPROVED'
+                AND club_id = $2
+            )
+
+            SELECT
+                dm.id,
+                dm.club_id,
+                dm.status,
+                dm.court,
+                dm.scheduled_at,
+                dm.started_at,
+                dm.completed_at,
+                dm.number_of_sets,
+                dm.current_set,
+                dm.current_team1_score,
+                dm.current_team2_score,
+                dm.winning_team,
+                dm.referee_assignment_status,
+                dm.referee_assigned_at,
+
+                -- Team 1 Player 1
+                p1.id AS t1p1_id,
+                p1.name AS t1p1_name,
+                p1.rating AS t1p1_rating,
+                p1.photo_url AS t1p1_photo_url,
+                rp1.rank AS t1p1_rank,
+
+                -- Team 1 Player 2
+                p2.id AS t1p2_id,
+                p2.name AS t1p2_name,
+                p2.rating AS t1p2_rating,
+                p2.photo_url AS t1p2_photo_url,
+                rp2.rank AS t1p2_rank,
+
+                -- Team 2 Player 1
+                p3.id AS t2p1_id,
+                p3.name AS t2p1_name,
+                p3.rating AS t2p1_rating,
+                p3.photo_url AS t2p1_photo_url,
+                rp3.rank AS t2p1_rank,
+
+                -- Team 2 Player 2
+                p4.id AS t2p2_id,
+                p4.name AS t2p2_name,
+                p4.rating AS t2p2_rating,
+                p4.photo_url AS t2p2_photo_url,
+                rp4.rank AS t2p2_rank
+
+            FROM public.doubles_matches dm
+
+            JOIN public.players p1
+                ON dm.team1_player1_id = p1.id
+
+            JOIN public.players p2
+                ON dm.team1_player2_id = p2.id
+
+            JOIN public.players p3
+                ON dm.team2_player1_id = p3.id
+
+            JOIN public.players p4
+                ON dm.team2_player2_id = p4.id
+
+            LEFT JOIN ranked_players rp1
+                ON p1.id = rp1.id
+
+            LEFT JOIN ranked_players rp2
+                ON p2.id = rp2.id
+
+            LEFT JOIN ranked_players rp3
+                ON p3.id = rp3.id
+
+            LEFT JOIN ranked_players rp4
+                ON p4.id = rp4.id
+
+            WHERE dm.referee_id = $1
+            AND dm.club_id = $2
+
+            ${status ? "AND dm.status = $3" : ""}
+
+            ORDER BY
+                CASE
+                    WHEN dm.status = 'LIVE' THEN 1
+                    WHEN dm.status = 'SCHEDULED' THEN 2
+                    ELSE 3
+                END,
+
+                CASE
+                    WHEN dm.status = 'SCHEDULED'
+                    THEN dm.scheduled_at
+                END ASC,
+
+                CASE
+                    WHEN dm.status <> 'SCHEDULED'
+                    THEN dm.scheduled_at
+                END DESC`,
+
+            status
+                ? [refereeId, clubId, status]
+                : [refereeId, clubId]
+        );
+
+        // --------------------------------------------
+        // Format player details
+        // --------------------------------------------
+
+        const formatPlayer = async (
+            id,
+            name,
+            rating,
+            rank,
+            photoPath
+        ) => {
+            return {
+                id,
+                name,
+                rating: Number(rating),
+
+                rank: rank === null
+                    ? null
+                    : Number(rank),
+
+                photoUrl: photoPath
+                    ? await getPhotoSignedUrl(photoPath)
+                    : null
+            };
+        };
+
+        // --------------------------------------------
+        // Format doubles match response
+        // --------------------------------------------
+
+        const matches = await Promise.all(
+            result.rows.map(async match => {
+
+                const [
+                    team1Player1,
+                    team1Player2,
+                    team2Player1,
+                    team2Player2
+                ] = await Promise.all([
+
+                    formatPlayer(
+                        match.t1p1_id,
+                        match.t1p1_name,
+                        match.t1p1_rating,
+                        match.t1p1_rank,
+                        match.t1p1_photo_url
+                    ),
+
+                    formatPlayer(
+                        match.t1p2_id,
+                        match.t1p2_name,
+                        match.t1p2_rating,
+                        match.t1p2_rank,
+                        match.t1p2_photo_url
+                    ),
+
+                    formatPlayer(
+                        match.t2p1_id,
+                        match.t2p1_name,
+                        match.t2p1_rating,
+                        match.t2p1_rank,
+                        match.t2p1_photo_url
+                    ),
+
+                    formatPlayer(
+                        match.t2p2_id,
+                        match.t2p2_name,
+                        match.t2p2_rating,
+                        match.t2p2_rank,
+                        match.t2p2_photo_url
+                    )
+                ]);
+
+                return {
+                    id: match.id,
+                    clubId: Number(match.club_id),
+
+                    matchType: "DOUBLES",
+
+                    status: match.status,
+                    court: match.court,
+
+                    scheduled_at: match.scheduled_at,
+                    started_at: match.started_at,
+                    completed_at: match.completed_at,
+
+                    numberOfSets: Number(
+                        match.number_of_sets
+                    ),
+
+                    currentSet: Number(
+                        match.current_set
+                    ),
+
+                    winningTeam: match.winning_team === null
+                        ? null
+                        : Number(match.winning_team),
+
+                    refereeAssignmentStatus:
+                        match.referee_assignment_status,
+
+                    refereeAssignedAt:
+                        match.referee_assigned_at,
+
+                    team1: {
+                        player1: team1Player1,
+                        player2: team1Player2,
+
+                        score: Number(
+                            match.current_team1_score
+                        )
+                    },
+
+                    team2: {
+                        player1: team2Player1,
+                        player2: team2Player2,
+
+                        score: Number(
+                            match.current_team2_score
+                        )
+                    }
+                };
+            })
+        );
+
+        return res.status(200).json({
+            success: true,
+            count: matches.length,
+            matches
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Get referee doubles matches error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to get referee doubles matches"
+        });
+    }
+};
+
 module.exports = {
     getRefereeProfile,
     startMatch,
+    startDoublesMatch,
     updateScore,
     getMyMatches,
+    getMyDoublesMatches,
+    updateDoublesScore,
     updateRefereeAvailability
 };
