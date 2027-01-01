@@ -12,6 +12,223 @@ const {
     getPhotoSignedUrl
 } = require("../config/supabase");
 
+const getRefereeDashboard = async (req, res) => {
+    try {
+        const refereeId = req.user.id;
+        const clubId = req.user.clubId;
+
+        // Validate club access
+        if (!clubId) {
+            return res.status(403).json({
+                success: false,
+                message: "Club access denied"
+            });
+        }
+
+        // Cancel expired matches
+        await cancelExpiredMatches();
+
+        // ---------------------------------------
+        // GET REFEREE INFORMATION
+        // ---------------------------------------
+
+        const refereeResult = await pool.query(
+            `SELECT
+                r.id,
+                r.name,
+                r.email,
+                r.phone,
+                r.gender,
+                r.photo_url,
+                r.is_active,
+                r.is_available,
+                r.club_id,
+                c.name AS club_name,
+                c.status AS club_status
+             FROM public.referees r
+             JOIN public.clubs c
+                ON c.id = r.club_id
+             WHERE r.id = $1
+             AND r.club_id = $2`,
+            [refereeId, clubId]
+        );
+
+        if (refereeResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Referee not found"
+            });
+        }
+
+        const referee = refereeResult.rows[0];
+
+        if (
+            !referee.is_active ||
+            referee.club_status !== "ACTIVE"
+        ) {
+            return res.status(403).json({
+                success: false,
+                message: "Referee or club is inactive"
+            });
+        }
+
+        // ---------------------------------------
+        // GET MATCH STATISTICS
+        // ---------------------------------------
+
+        const statsResult = await pool.query(
+            `WITH referee_matches AS (
+
+                SELECT
+                    id,
+                    status,
+                    scheduled_at,
+                    'SINGLES' AS match_type
+                FROM public.matches
+                WHERE referee_id = $1
+                AND club_id = $2
+
+                UNION ALL
+
+                SELECT
+                    id,
+                    status,
+                    scheduled_at AT TIME ZONE 'UTC'
+                        AS scheduled_at,
+                    'DOUBLES' AS match_type
+                FROM public.doubles_matches
+                WHERE referee_id = $1
+                AND club_id = $2
+            )
+
+            SELECT
+                COUNT(*) AS total_matches,
+
+                COUNT(*) FILTER (
+                    WHERE status = 'SCHEDULED'
+                ) AS upcoming_matches,
+
+                COUNT(*) FILTER (
+                    WHERE status = 'LIVE'
+                ) AS live_matches,
+
+                COUNT(*) FILTER (
+                    WHERE status = 'COMPLETED'
+                ) AS completed_matches,
+
+                COUNT(*) FILTER (
+                    WHERE status = 'CANCELLED'
+                ) AS cancelled_matches,
+
+                COUNT(*) FILTER (
+                    WHERE
+                        (scheduled_at AT TIME ZONE
+                            'Asia/Kolkata')::date =
+                        (CURRENT_TIMESTAMP AT TIME ZONE
+                            'Asia/Kolkata')::date
+                    AND status <> 'CANCELLED'
+                ) AS today_matches,
+
+                COUNT(*) FILTER (
+                    WHERE match_type = 'SINGLES'
+                ) AS total_singles_matches,
+
+                COUNT(*) FILTER (
+                    WHERE match_type = 'DOUBLES'
+                ) AS total_doubles_matches,
+
+                COUNT(*) FILTER (
+                    WHERE match_type = 'SINGLES'
+                    AND status = 'COMPLETED'
+                ) AS completed_singles_matches,
+
+                COUNT(*) FILTER (
+                    WHERE match_type = 'DOUBLES'
+                    AND status = 'COMPLETED'
+                ) AS completed_doubles_matches
+
+            FROM referee_matches`,
+            [refereeId, clubId]
+        );
+
+        const stats = statsResult.rows[0];
+
+        // ---------------------------------------
+        // GET SIGNED PROFILE PHOTO
+        // ---------------------------------------
+
+        const photoUrl = referee.photo_url
+            ? await getPhotoSignedUrl(referee.photo_url)
+            : null;
+
+        // ---------------------------------------
+        // RETURN DASHBOARD
+        // ---------------------------------------
+
+        return res.status(200).json({
+            success: true,
+            message: "Dashboard fetched successfully",
+
+            referee: {
+                id: referee.id,
+                name: referee.name,
+                email: referee.email,
+                phone: referee.phone,
+                gender: referee.gender,
+                photoUrl,
+                isActive: referee.is_active,
+                isAvailable: referee.is_available,
+                clubId: Number(referee.club_id),
+                clubName: referee.club_name
+            },
+
+            stats: {
+                totalMatches:
+                    Number(stats.total_matches),
+
+                upcomingMatches:
+                    Number(stats.upcoming_matches),
+
+                liveMatches:
+                    Number(stats.live_matches),
+
+                completedMatches:
+                    Number(stats.completed_matches),
+
+                cancelledMatches:
+                    Number(stats.cancelled_matches),
+
+                todayMatches:
+                    Number(stats.today_matches),
+
+                totalSinglesMatches:
+                    Number(stats.total_singles_matches),
+
+                totalDoublesMatches:
+                    Number(stats.total_doubles_matches),
+
+                completedSinglesMatches:
+                    Number(stats.completed_singles_matches),
+
+                completedDoublesMatches:
+                    Number(stats.completed_doubles_matches)
+            }
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Get referee dashboard error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch referee dashboard"
+        });
+    }
+};
+
 const getRefereeProfile = async (req, res) => {
     try {
         const refereeId = req.user.id;
@@ -2555,6 +2772,7 @@ const getMyDoublesMatches = async (req, res) => {
 };
 
 module.exports = {
+    getRefereeDashboard,
     getRefereeProfile,
     startMatch,
     startDoublesMatch,

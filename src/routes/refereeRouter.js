@@ -1,6 +1,7 @@
 const express = require("express");
 
 const {
+    getRefereeDashboard,
     getRefereeProfile,
     startMatch,
     startDoublesMatch,
@@ -31,6 +32,7 @@ router.use(authenticate);
 router.use(requireReferee);
 
 
+router.get("/dashboard", getRefereeDashboard);
 
 router.get("/me/profile",getRefereeProfile);
 
