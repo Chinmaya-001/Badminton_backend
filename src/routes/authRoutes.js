@@ -9,6 +9,12 @@ const {
 } = require("../controllers/authController");
 
 const {
+    forgotPassword,
+    verifyOtp,
+    resetPassword
+} = require("../controllers/passwordResetController");
+
+const {
     handlePhotoUpload
 } = require("../middleware/uploadMiddleware");
 
@@ -20,5 +26,12 @@ router.post("/referee/register", refereeRegister);
 
 router.post("/player/register", handlePhotoUpload, playerRegister);
 router.post("/player/login", playerLogin);
+
+
+router.post("/forgot-password", forgotPassword);
+
+router.post("/verify-otp", verifyOtp);
+
+router.post("/reset-password", resetPassword);
 
 module.exports = router;

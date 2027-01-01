@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>{{subject}}</title>
+</head>
+
+<body style="
+    margin: 0;
+    padding: 0;
+    background-color: #eef2f1;
+    font-family: Arial, Helvetica, sans-serif;
+    color: #1f2937;
+">
+
+    <!-- OUTER CONTAINER -->
+
+    <table
+        role="presentation"
+        width="100%"
+        cellspacing="0"
+        cellpadding="0"
+        border="0"
+        style="background-color: #eef2f1;"
+    >
+
+        <tr>
+
+            <td align="center" style="padding: 24px 12px;">
+
+                <!-- EMAIL CONTAINER -->
+
+                <table
+                    role="presentation"
+                    width="100%"
+                    cellspacing="0"
+                    cellpadding="0"
+                    border="0"
+                    style="
+                        max-width: 600px;
+                        background-color: #ffffff;
+                        border-radius: 16px;
+                        overflow: hidden;
+                    "
+                >
+
+                    <!-- HEADER -->
+
+                    <tr>
+
+                        <td
+                            align="center"
+                            bgcolor="#103d2b"
+                            style="
+                                padding: 32px 24px;
+                                background-color: #103d2b;
+                            "
+                        >
+
+                            <h1 style="
+                                margin: 0;
+                                font-size: 34px;
+                                font-weight: 800;
+                                font-style: italic;
+                                color: #ffffff;
+                                letter-spacing: -1px;
+                            ">
+                                {{app.name}}
+                            </h1>
+
+                            <p style="
+                                margin: 10px 0 0;
+                                font-size: 11px;
+                                font-weight: bold;
+                                letter-spacing: 3px;
+                                color: #a5d6b9;
+                            ">
+                                PLAY. COMPETE. RANK.
+                            </p>
+
+                        </td>
+
+                    </tr>
+
+                    <!-- DYNAMIC EMAIL CONTENT -->
+
+                    <tr>
+
+                        <td style="
+                            padding: 32px 24px;
+                            font-size: 15px;
+                            line-height: 1.7;
+                            color: #374151;
+                        ">
+
+                            {{{content}}}
+
+                            <!-- SIGNATURE -->
+
+                            <table
+                                role="presentation"
+                                width="100%"
+                                cellspacing="0"
+                                cellpadding="0"
+                                border="0"
+                                style="margin-top: 32px;"
+                            >
+
+                                <tr>
+
+                                    <td style="
+                                        padding-top: 20px;
+                                        border-top: 1px solid #e5e7eb;
+                                    ">
+
+                                        <p style="margin: 0;">
+                                            Best regards,
+                                        </p>
+
+                                        <p style="
+                                            margin: 4px 0 0;
+                                            font-weight: bold;
+                                            color: #166534;
+                                        ">
+                                            Team {{app.name}}
+                                        </p>
+
+                                    </td>
+
+                                </tr>
+
+                            </table>
+
+                        </td>
+
+                    </tr>
+
+                    <!-- FOOTER -->
+
+                    <tr>
+
+                        <td
+                            align="center"
+                            bgcolor="#f8faf9"
+                            style="
+                                padding: 28px 20px;
+                                background-color: #f8faf9;
+                                border-top: 1px solid #e5e7eb;
+                            "
+                        >
+
+                            <!-- WEBSITE -->
+
+                            <a
+                                href="{{app.url}}"
+                                style="
+                                    color: #166534;
+                                    font-size: 14px;
+                                    font-weight: bold;
+                                    text-decoration: none;
+                                "
+                            >
+                                Visit {{app.name}}
+                            </a>
+
+                            <!-- SUPPORT EMAIL -->
+
+                            {{#if app.supportEmail}}
+
+                                <p style="
+                                    margin: 16px 0 0;
+                                    font-size: 12px;
+                                    line-height: 1.6;
+                                    color: #6b7280;
+                                ">
+
+                                    Need help?
+
+                                    <a
+                                        href="mailto:{{app.supportEmail}}"
+                                        style="
+                                            color: #166534;
+                                            text-decoration: none;
+                                        "
+                                    >
+                                        Contact our support team
+                                    </a>
+
+                                </p>
+
+                            {{/if}}
+
+                            <!-- COPYRIGHT -->
+
+                            <p style="
+                                margin: 16px 0 0;
+                                font-size: 12px;
+                                color: #6b7280;
+                            ">
+                                &copy; {{year}} {{app.name}}.
+                                All rights reserved.
+                            </p>
+
+                            <p style="
+                                margin: 8px 0 0;
+                                font-size: 11px;
+                                color: #6b7280;
+                            ">
+                                This is an automated email.
+                            </p>
+
+                        </td>
+
+                    </tr>
+
+                </table>
+
+            </td>
+
+        </tr>
+
+    </table>
+
+</body>
+
+</html>
