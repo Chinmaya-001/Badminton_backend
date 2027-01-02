@@ -133,8 +133,7 @@ const approveClubRequest = async (req, res) => {
         );
 
         await client.query(
-            `UPDATE public.club_requests
-             SET status = 'APPROVED', updated_at = CURRENT_TIMESTAMP
+            `DELETE FROM public.club_requests
              WHERE id = $1 AND status = 'PENDING'`,
             [requestId]
         );
