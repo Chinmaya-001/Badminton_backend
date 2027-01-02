@@ -33,6 +33,7 @@ const EMAIL_TYPES = Object.freeze({
 
     CLUB_REGISTERED: "CLUB_REGISTERED",
     CLUB_APPROVED: "CLUB_APPROVED",
+    CLUB_REJECTED: "CLUB_REJECTED",
 
     ANNOUNCEMENT: "ANNOUNCEMENT"
 });
@@ -59,6 +60,35 @@ const EMAIL_DEFINITIONS = Object.freeze({
         priority: "HIGH",
 
         sensitive: true
+
+    },
+
+    [EMAIL_TYPES.CLUB_APPROVED]: {
+        category: EMAIL_CATEGORIES.CLUB,
+        subject: "Your ShuttleX club has been approved",
+        template: "clubApproved",
+        requiredFields: [
+            "name",
+            "clubName",
+            "email",
+            "temporaryPassword"
+        ],
+        priority: "HIGH",
+        sensitive: true
+
+    },
+
+    [EMAIL_TYPES.CLUB_REJECTED]: {
+        category: EMAIL_CATEGORIES.CLUB,
+        subject: "Update on your ShuttleX club request",
+        template: "clubRejected",
+        requiredFields: [
+            "name",
+            "clubName",
+            "reason"
+        ],
+        priority: "NORMAL",
+        sensitive: false
     }
 
 });

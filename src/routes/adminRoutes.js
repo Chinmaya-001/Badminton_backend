@@ -37,7 +37,9 @@ const {
 const { getPlayerById } = require("../controllers/playerController");
 
 const {
-    getLatestClubRequests
+    getLatestClubRequests,
+    approveClubRequest,
+    rejectClubRequest
 } = require("../controllers/clubRequestAdminController");
 
 const router = express.Router();
@@ -58,6 +60,8 @@ router.get("/dashboard", getAdminDashboard);
 router.post("/clubs", createClub);
 router.post("/clubs/encrypt-existing-code", encryptExistingClubCode);
 router.get("/club-requests/latest", getLatestClubRequests);
+router.patch("/club-requests/:requestId/approve", approveClubRequest);
+router.patch("/club-requests/:requestId/reject", rejectClubRequest);
 
 
 
