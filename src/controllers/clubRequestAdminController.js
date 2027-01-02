@@ -215,14 +215,21 @@ const approveClubRequest = async (req, res) => {
 const rejectClubRequest = async (req, res) => {
     const requestId = getRequestId(req);
     const requestedReason = req.body?.reason;
-    const reason = typeof requestedReason === "string" && requestedReason.trim()
+    const reason = typeof requestedReason === "string"
         ? requestedReason.trim().slice(0, 1000)
-        : "The request did not meet the current club onboarding requirements.";
+        : "";
 
     if (!requestId) {
         return res.status(400).json({
             success: false,
             message: "Invalid club request ID"
+        });
+    }
+
+    if (!reason) {
+        return res.status(400).json({
+            success: false,
+            message: "A rejection reason is required"
         });
     }
 
@@ -234,10 +241,12 @@ const rejectClubRequest = async (req, res) => {
 
         const result = await client.query(
             `UPDATE public.club_requests
-             SET status = 'REJECTED', updated_at = CURRENT_TIMESTAMP
+             SET status = 'REJECTED',
+                 rejection_reason = $2,
+                 updated_at = CURRENT_TIMESTAMP
              WHERE id = $1 AND status = 'PENDING'
              RETURNING id, club_name, admin_name, admin_email`,
-            [requestId]
+            [requestId, reason]
         );
 
         if (result.rows.length === 0) {
@@ -363,6 +372,7 @@ const getLatestClubRequests = async (req, res) => {
                 message,
                 agreement,
                 status,
+                rejection_reason,
                 created_at,
                 updated_at
              FROM public.club_requests
@@ -404,6 +414,7 @@ const getLatestClubRequests = async (req, res) => {
                 message: request.message,
                 agreement: request.agreement,
                 status: request.status,
+                rejectionReason: request.rejection_reason,
                 createdAt: request.created_at,
                 updatedAt: request.updated_at
             }))
